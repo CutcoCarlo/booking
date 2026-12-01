@@ -174,8 +174,49 @@ function receipt(items) {
 }
 /* every screen is a function; go() remembers the one before it so Back can re-render it */
 var stack = [];
-function go(fn) { if (S.current && S.current !== fn) stack.push(S.current); S.current = fn; fn(); }
-function back() { var prev = stack.pop(); if (!prev) return typeScreen(); S.current = prev; prev(); }
+/* v2.1: each step is also a step in the browser's history, so the phone's own Back button (or a swipe)
+   goes one screen back here instead of leaving the site and losing the booking in progress */
+var HIST = !!(window.history && history.pushState) && !demo;
+function go(fn) { if (S.current && S.current !== fn) { stack.push(S.current); if (HIST) { try { history.pushState({ bk: stack.length }, ''); } catch (e) {} } } S.current = fn; fn(); }
+function backNow() { var prev = stack.pop(); if (!prev) return typeScreen(); S.current = prev; prev(); }
+function back() { if (HIST && stack.length) { try { history.back(); return; } catch (e) {} } backNow(); }
+window.addEventListener('popstate', function () { if (stack.length) backNow(); else if (S.current && S.current !== typeScreen && !qs.cancel) typeScreen(); });
+/* leaving the site or reloading with a time on hold: let it go at once so it is free for someone else */
+window.addEventListener('pagehide', function () {
+  var h = S.hold; if (!h || !h.bookingId || demo) return;
+  try { navigator.sendBeacon(BRIDGE, JSON.stringify({ op: 'release', pk: PUBLIC_KEY, bookingId: h.bookingId })); } catch (e) {}
+});
+/* what the customer has typed is kept for this visit, so nothing has to be typed twice */
+function loadForm() { if (S.form) return S.form; try { S.form = JSON.parse(sessionStorage.getItem('bk_form') || 'null'); } catch (e) { S.form = null; } return S.form; }
+function keepForm() {
+  var f = { q: {}, m: {} }, g = function (id) { var e2 = document.getElementById(id); return e2 ? e2.value : ''; };
+  if (!document.getElementById('name')) return;
+  f.name = g('name'); f.phone = g('phoneIn'); f.email = g('email'); f.address = g('address');
+  Array.prototype.forEach.call(document.querySelectorAll('[data-q]'), function (q) { f.q[q.getAttribute('data-q')] = q.value; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-multi]'), function (grp) { f.m[grp.getAttribute('data-multi')] = Array.prototype.map.call(grp.querySelectorAll('input:checked'), function (c) { return c.value; }); });
+  S.form = f; try { sessionStorage.setItem('bk_form', JSON.stringify(f)); } catch (e) {}
+}
+function fillForm() {
+  var f = loadForm(); if (!f) return;
+  var put = function (id, v) { var e2 = document.getElementById(id); if (e2 && v) e2.value = v; };
+  put('name', f.name); put('phoneIn', f.phone); put('email', f.email); put('address', f.address);
+  Array.prototype.forEach.call(document.querySelectorAll('[data-q]'), function (q) { var v = (f.q || {})[q.getAttribute('data-q')]; if (v) q.value = v; });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-multi]'), function (grp) { var vs = (f.m || {})[grp.getAttribute('data-multi')] || []; Array.prototype.forEach.call(grp.querySelectorAll('input'), function (c) { if (vs.indexOf(c.value) >= 0) c.checked = true; }); });
+}
+function dropForm() { S.form = null; try { sessionStorage.removeItem('bk_form'); } catch (e) {} }
+/* email: a real-looking address, and the slips people actually make */
+function emailOk(e) { return /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)*\.[A-Za-z]{2,}$/.test(e) && e.indexOf('..') < 0; }
+function emailFix(e) {
+  var at = e.lastIndexOf('@'); if (at < 1) return '';
+  var who = e.slice(0, at), dom = e.slice(at + 1).toLowerCase().replace(/\.+$/, ''), fix = dom;
+  var known = { 'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gmal.com': 'gmail.com', 'gnail.com': 'gmail.com', 'gmaill.com': 'gmail.com', 'gmail.co': 'gmail.com', 'gmail.cm': 'gmail.com', 'gamil.com': 'gmail.com',
+    'yaho.com': 'yahoo.com', 'yahooo.com': 'yahoo.com', 'yhaoo.com': 'yahoo.com', 'yahoo.co': 'yahoo.com', 'hotmial.com': 'hotmail.com', 'hotmai.com': 'hotmail.com', 'hotmal.com': 'hotmail.com', 'hotmail.co': 'hotmail.com',
+    'outlok.com': 'outlook.com', 'outloo.com': 'outlook.com', 'iclould.com': 'icloud.com', 'icoud.com': 'icloud.com', 'icloud.co': 'icloud.com', 'comcast.ent': 'comcast.net', 'comcat.net': 'comcast.net', 'sbcglobal.ent': 'sbcglobal.net', 'aol.co': 'aol.com' };
+  if (dom.indexOf('.') < 0) fix = dom.replace(/(com|net|org|edu)$/, '.$1');             // gmailcom
+  fix = fix.replace(/\.(con|cmo|ocm|comm|vom|xom|coom)$/, '.com').replace(/\.(nte|ent|met)$/, '.net').replace(/,/g, '.');
+  if (known[fix]) fix = known[fix];
+  return fix !== dom && emailOk(who + '@' + fix) ? who + '@' + fix : '';
+}
 function show(html, opts) {
   $screen.innerHTML = '';
   $screen.appendChild(el('<div>' + html + '</div>'));
@@ -197,7 +238,10 @@ function start() {
     S.cfg = cfg;
     if (cfg.phone) { ['phone', 'footPhone'].forEach(function (id) { var tel = document.getElementById(id); if (tel) { tel.textContent = cfg.phone; tel.href = 'tel:1' + digits(cfg.phone); } }); }
     var pre = qs.type || (S.eventFilter ? 'sse' : '');
-    if (pre) { var t = cfg.types.filter(function (x) { return x.id === pre; })[0]; if (t) { S.intent = INTENTS.filter(function (i) { return i.id === t.group; })[0] || null; S.current = typeScreen; return pickType(t); } }
+    if (pre) { var t = cfg.types.filter(function (x) { return x.id === pre; })[0]; if (t) { S.intent = INTENTS.filter(function (i) { return i.id === t.group; })[0] || null; S.current = typeScreen;
+      /* v2.1: a visit needs the zip before any day can be shown (the "Pick a new time" link used to open on an error) */
+      if (t.mode === 'home' && S.intent) { S.preType = t.id; return go(zipScreen); }
+      return pickType(t); } }
     var preI = qs.i && INTENTS.filter(function (i) { return i.id === qs.i; })[0];
     if (preI) { S.current = typeScreen; return pickIntent(preI); }
     go(typeScreen);
@@ -242,7 +286,10 @@ function loadMenu() {
   loading('Checking my calendar around ' + S.zip);
   api('menu', { group: S.intent.id, zip: S.zip }).then(function (res) {
     if (!res.ok) return fail(res.error === 'zip not found' ? 'I could not find that zip. Check it and try again.' : 'Could not read the calendar: ' + (res.error || ''), res.error === 'zip not found' ? zipScreen : loadMenu);
-    S.menu = res; S.current = zipScreen; menuScreen();
+    S.menu = res; S.current = zipScreen;
+    /* arrived on a link for one kind of visit: go straight to it when this zip can have it */
+    if (S.preType) { var want = S.preType, mi = (res.types || []).filter(function (m) { return m.type === want && !m.info; })[0]; S.preType = null; if (mi && typeById(want) && !res.noVisit) { S.menuItem = mi; return pickType(typeById(want)); } }
+    menuScreen();
   }).catch(function () { fail('Could not reach the calendar right now.', loadMenu); });
 }
 function perStep() { if (S.type && (S.type.mode === 'desk' || S.type.mode === 'anywhere')) return S.cfg.deskOptionsPerStep || 4; return S.intent && S.intent.id === 'gifts' ? (S.cfg.giftsOptionsPerStep || 4) : (S.cfg.optionsPerStep || 2); }
@@ -279,7 +326,7 @@ function pickType(t) {
 }
 function useMenuDays() {
   var m = S.menuItem && S.menuItem.type === S.type.id ? S.menuItem : null;
-  if (m && m.days && !S.guests) { S.days = m.days; S.far = !!m.far; S.confirmWithinDays = m.confirmWithinDays || 3; S.dayPage = 0; if (S.eventFilter) { var f = S.days.filter(function (d) { return d.eventId === S.eventFilter; }); if (f.length) S.days = f; } return go(daysScreen); }
+  if (m && m.days && !S.guests) { S.days = m.days; S.far = !!m.far; S.confirmWithinDays = m.confirmWithinDays || 3; S.dayPage = 0; if (S.eventFilter) { var f = S.days.filter(function (d) { return d.eventId === S.eventFilter; }); if (f.length) S.days = f; else S.evGone = true; } return go(daysScreen); }
   go(loadDays);
 }
 function guestsScreen() {
@@ -323,7 +370,7 @@ function loadDays() {
     if (!res.ok) return fail(res.error === 'zip not found' ? 'I could not find that zip. Check it and try again.' : 'Could not read the calendar: ' + (res.error || ''), res.error === 'zip not found' ? zipScreen : loadDays);
     if (res.noVisit && S.intent) { S.type = null; S.menuItem = null; return loadMenu(); }   // no visits for this zip: show what is open instead
     S.days = res.days || []; S.far = !!res.far; S.confirmWithinDays = res.confirmWithinDays || 3; S.dayPage = 0;
-    if (S.eventFilter) { var f = S.days.filter(function (d) { return d.eventId === S.eventFilter; }); if (f.length) S.days = f; }
+    if (S.eventFilter) { var f = S.days.filter(function (d) { return d.eventId === S.eventFilter; }); if (f.length) S.days = f; else S.evGone = true; }
     if (res.type && res.type.minutes) S.type.totalMinutes = res.type.minutes;
     S.current = daysScreen; daysScreen();   // Back from the days returns to the zip, not to this spinner
   }).catch(function () { fail('Could not reach the calendar right now.', loadDays); });
@@ -335,7 +382,8 @@ function daysScreen() {
   if (!S.days.length) return noneScreen();
   var page = S.days.slice(S.dayPage * per, S.dayPage * per + per);
   if (!page.length) return noneScreen(true);
-  var intro = S.far ? '<div class="note">You are a bit of a drive for me, so I group visits by area. Pick up to three windows that work for you and I will confirm the best one within ' + S.confirmWithinDays + ' days.</div>' : '';
+  var gone = S.evGone && S.type.mode === 'venue' ? '<div class="note">That event is full or already over. Here are my other event dates.</div>' : '';
+  var intro = gone + (!S.far ? '' : '<div class="note">You are a bit of a drive for me, so I group visits by area. Pick up to three windows that work for you and I will confirm the best one within ' + S.confirmWithinDays + ' days.</div>');
   var h = S.type.mode === 'venue' ? 'Which day suits you?' : S.dayPage === 0 ? (per > 2 ? 'Which day works best for you?' : 'Which day works better for you?') : 'How about one of these?';
   show('<h1>' + esc(h) + '</h1>' + intro + '<div class="choices">' + page.map(function (d, i) {
     return '<button class="choice" data-i="' + i + '"><div class="t">' + esc(d.label) + '</div>' + (d.mode === 'event' ? '<div class="d">' + esc(d.city || d.venue || '') + (d.miles == null ? '' : d.miles < 2 ? ', right near you' : ', about ' + d.miles + ' miles from you') + '</div>' : '') + (d.hint && d.mode !== 'event' ? '<div class="hint">' + esc(d.hint) + '</div>' : '') + '</button>';
@@ -366,7 +414,8 @@ function windowsScreen() {
   var page = isEvent ? all : all.slice(S.winPage * per, S.winPage * per + per).sort(function (a, b) { return a.s - b.s; });
   if (!page.length) { S.winPage = 0; return daysScreen(); }
   var h = isEvent ? 'Pick a slot' : S.winPage === 0 ? (per > 2 ? 'Which time works best?' : 'Which time?') : 'Or one of these?';
-  var sub = S.type.mode === 'home' ? '<p class="muted small">I usually arrive within 20 minutes either side of the time, so the window is the promise and the time is the plan.</p>' : S.type.mode === 'venue' ? '<p class="muted small">' + esc(S.day.address || '') + (S.day.venue ? ', hosted at ' + esc(S.day.venue) : '') + (S.day.findMe ? '. ' + esc(S.day.findMe) : '') + '</p>' : '';
+  var sub = S.type.mode === 'home' ? '<p class="muted small">I usually arrive within 20 minutes either side of the time, so the window is the promise and the time is the plan.</p>' : S.type.mode === 'venue' ? '<p class="muted small">' + esc(S.day.address || '') + (S.day.venue ? ', hosted at ' + esc(S.day.venue) : '') + (S.day.findMe ? '. ' + esc(S.day.findMe) : '') + '</p>' : '<p class="muted small">Times are Pacific time.</p>';
+  if (S.wentNote) { sub = '<div class="note">' + esc(S.wentNote) + '</div>' + sub; S.wentNote = ''; }
   show('<h1>' + esc(h) + '</h1>' + sub + '<div class="' + (isEvent ? 'slots' : 'choices') + '">' + page.map(function (w, i) {
     return '<button class="choice" data-w="' + i + '"><div class="t">' + esc(isEvent ? hm12(w.s) : w.label.replace(/^around /, '').replace(/ \(.*$/, '')) + '</div>' + (!isEvent && S.type.mode === 'home' ? '<div class="d">' + esc(w.label.replace(/^.*\((.*)\)$/, '$1')) + '</div>' : '') + '</button>';
   }).join('') + '</div><div class="row">' + (!isEvent && all.length > (S.winPage + 1) * per ? '<button class="btn ghost" id="more">' + (per > 2 ? 'None of these work, show more' : 'Neither works, show two more') + '</button>' : '<button class="btn ghost" id="otherday">' + (S.daysTried + 1 >= (S.cfg.daysBeforeCallback || 2) ? 'None of these work' : 'None of these work, try another day') + '</button>') + '</div>');
@@ -391,11 +440,24 @@ function holdAndForm() {
   loading(S.far ? 'Saving your options' : 'Holding that time for you');
   post('hold', { type: S.type.id, zip: S.zip, date: S.day.date, start: S.win.s, guests: S.guests, campaign: campaign }).then(function (res) {
     if (!res.ok) {
-      if (res.taken) { S.day.windows = (res.alternatives || []).concat([]); S.winPage = 0; show('<h1>That one just went</h1><p>Someone grabbed it a moment ago. ' + (S.day.windows.length ? 'Here are the nearest that still work.' : 'Try another day.') + '</p>'); return setTimeout(function () { S.current = null; go(S.day.windows.length ? windowsScreen : daysScreen); }, 1200); }
+      if (res.taken) return timeGone(res, 'Someone grabbed that time a moment ago.');
       return fail(res.error || 'Could not hold that time.', windowsScreen);
     }
     S.hold = res; S.current = formScreen; formScreen();   // Back from the form returns to the times, never re-holds
   }).catch(function () { fail('Could not reach the calendar right now.', holdAndForm); });
+}
+/* v2.1: a time that has gone is taken off the list and the rest stay. For a visit the engine's own
+   suggestions are used instead, because they are the ones that fit the exact address. */
+function timeGone(res, lead) {
+  var goneS = S.win ? S.win.s : null, alts = res.alternatives || [];
+  if (S.far) { S.choices = S.choices.filter(function (c) { return !(c.date === S.day.date && c.s === goneS); }); S.dayPage = 0; }
+  else if (S.type.mode === 'home' && alts.length) S.day.windows = alts.concat([]);
+  else S.day.windows = (S.day.windows || []).filter(function (w) { return w.s !== goneS; });
+  S.winPage = 0; S.hold = null;
+  var left = !S.far && S.day.windows.length;
+  S.wentNote = lead + (left ? ' These are still open' + (alts.length && S.type.mode !== 'home' ? ', and the nearest is ' + alts.map(function (a) { return a.label; })[0] : '') + '. Anything you typed is kept.' : '');
+  show('<h1>That one just went</h1><p>' + esc(lead) + ' ' + (left ? 'Here is what is still open.' : 'Pick another day.') + '</p>');
+  setTimeout(function () { S.current = null; go(left ? windowsScreen : daysScreen); }, 1300);
 }
 function formScreen() {
   S.current = formScreen;
@@ -414,16 +476,24 @@ function formScreen() {
     '<label for="phoneIn">Mobile number</label><input id="phoneIn" type="tel" inputmode="tel" autocomplete="tel">' +
     '<label for="email">Email, for the confirmation</label><input id="email" type="email" inputmode="email" autocomplete="email">' + addr + qsHtml +
     '<div class="row"><button class="btn" id="book">' + (S.far ? 'Send my options' : 'Book it') + '</button></div><p class="err" id="formErr" hidden></p>');
-  document.getElementById('name').focus();
-  if (!S.far) { var deadline = new Date(S.hold.holdUntil).getTime(); var tick = setInterval(function () { var m = Math.max(0, Math.ceil((deadline - Date.now()) / 60000)); var el2 = document.getElementById('mins'); if (!el2) return clearInterval(tick); el2.textContent = m; if (m === 0) { clearInterval(tick); document.getElementById('holdLine').textContent = 'The hold ran out. Book it anyway and I will check the time is still free.'; } }, 15000); }
+  fillForm();
+  if (!document.getElementById('name').value) document.getElementById('name').focus();
+  $screen.addEventListener('input', keepForm); $screen.addEventListener('change', keepForm);
+  if (!S.far) { var deadline = new Date(S.hold.holdUntil).getTime(); var tick = setInterval(function () { var m = Math.max(0, Math.ceil((deadline - Date.now()) / 60000)); var el2 = document.getElementById('mins'); if (!el2) return clearInterval(tick); el2.textContent = m; if (m === 0) { clearInterval(tick); document.getElementById('holdLine').textContent = 'The ten minutes are up, but nothing you typed is lost. Tap Book it and I will check the time is still free.'; } }, 15000); }
   document.getElementById('book').addEventListener('click', function () {
+    if (document.getElementById('book').disabled) return;   // already booking: a second tap does nothing
     var name = document.getElementById('name').value.trim(), phone = digits(document.getElementById('phoneIn').value), email = document.getElementById('email').value.trim();
     var address = t.mode === 'home' ? document.getElementById('address').value.trim() : '';
     var errEl = document.getElementById('formErr');
     function err(m) { errEl.textContent = m; errEl.hidden = false; }
     if (!name) return err('Your name, so I know who I am meeting.');
-    if (phone.length < 10) return err('A 10-digit mobile number, please.');
-    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err('That email does not look right.');
+    if (phone.length !== 10) return err('A 10-digit mobile number, please. You typed ' + phone.length + ' digits.');
+    if (email) {
+      var sug = emailFix(email);
+      if (sug && S.emailAsked !== email) { S.emailAsked = sug; document.getElementById('email').value = sug; keepForm(); return err('I changed your email to ' + sug + '. If that is right, tap ' + (S.far ? 'Send my options' : 'Book it') + ' again. If not, fix it first.'); }
+      if (!emailOk(email)) return err('That email does not look right. Check it, or leave it blank.');
+    }
+    keepForm();
     if (t.mode === 'home' && !address) return err('Your street address, so the drive math is right.');
     var answers = {};
     Array.prototype.forEach.call(document.querySelectorAll('[data-q]'), function (q) { if (q.value) answers[q.getAttribute('data-q')] = q.value; });
@@ -433,16 +503,17 @@ function formScreen() {
     post('book', { bookingId: S.hold.bookingId, name: name, phone: phone, email: email, address: address, answers: answers, choices: S.far ? S.choices.map(function (c) { return { date: c.date, s: c.s }; }) : [], campaign: campaign }).then(function (res) {
       if (!res.ok) {
         btn.disabled = false; btn.textContent = S.far ? 'Send my options' : 'Book it';
-        if (res.taken) { S.day.windows = res.alternatives || []; S.winPage = 0; show('<h1>Not quite</h1><p>' + esc(res.error) + '</p>'); return setTimeout(function () { S.current = null; go(S.day.windows.length ? windowsScreen : daysScreen); }, 1600); }
+        if (res.taken) return timeGone(res, res.expired ? 'Your hold ran out and someone else took that time.' : (res.error || 'That time is no longer open.'));
         if (res.expired) { S.current = null; return go(holdAndForm); }
         return err(res.error || 'Something went wrong. Text me and I will book it by hand.');
       }
       doneScreen(res, name);
-    }).catch(function () { btn.disabled = false; btn.textContent = 'Book it'; err('Could not reach the calendar. Try once more, or text me.'); });
+    }).catch(function () { btn.disabled = false; btn.textContent = S.far ? 'Send my options' : 'Book it'; err('I could not reach the calendar just now. Tap once more: if it went through the first time you will not be booked twice.'); });
   });
 }
 function doneScreen(res, name) {
-  S.hold = null;
+  S.hold = null; dropForm();
+  if (res.when && S.type && (S.type.mode === 'desk' || S.type.mode === 'anywhere') && !/Pacific/.test(res.when)) res.when += ' Pacific time';
   receipt([]); stack = []; S.current = null;
   if (res.requested) { show('<h1>Got it, ' + esc(name.split(' ')[0]) + '</h1><p>I will confirm one of your options within ' + res.confirmWithinDays + ' days' + (S.gaveEmail ? ', by email' : ', by text') + '. If another day would suit you better in the meantime, just text me.</p><div class="row"><a class="btn" href="sms:1' + digits(S.cfg.phone) + '">Text Carlo</a><button class="btn quiet" id="again">Book another time</button></div>', { noBack: true }); return wireAgain(); }
   var ics = makeIcs(res);
@@ -464,24 +535,30 @@ function makeIcs(res) {
 }
 function noneScreen(exhausted) {
   S.current = noneScreen; receipt(S.type ? baseReceipt() : intentReceipt().concat([{ k: 'Zip', v: S.zip, back: zipScreen }]));
-  show('<h1>' + (exhausted === 'callme' ? 'Let me find you a time' : exhausted ? 'Those days are spoken for' : 'Nothing open near you yet') + '</h1><p>' + (exhausted === 'callme' ? 'Leave me your number and the days that usually work, and I\'ll call you to set it up, usually the same day.' : 'Leave me your number and the days that usually work, and I\'ll find you a time myself, usually the same day.') + '</p>' +
+  show('<h1>' + (exhausted === 'callme' ? 'Let me find you a time' : exhausted ? 'Those days are spoken for' : S.evGone ? 'That event is full or already over' : 'Nothing open near you yet') + '</h1><p>' + (exhausted === 'callme' ? 'Leave me your number and the days that usually work, and I\'ll call you to set it up, usually the same day.' : 'Leave me your number and the days that usually work, and I\'ll find you a time myself, usually the same day.') + '</p>' +
     '<label for="rname">Your name</label><input id="rname" autocomplete="name"><label for="rphone">Mobile number</label><input id="rphone" type="tel" inputmode="tel" autocomplete="tel"><label for="remail">Email (optional)</label><input id="remail" type="email" inputmode="email"><label for="rwhen">What days or times usually work?</label><input id="rwhen" placeholder="Weekday mornings, any Saturday">' +
     '<div class="row"><button class="btn" id="send">Ask Carlo for a time</button><button class="btn quiet" id="back">See the other options</button></div><p class="err" id="rErr" hidden></p>');
-  document.getElementById('back').addEventListener('click', function () { go(menuScreen); });
+  /* v2.1: this button did nothing when the visitor arrived on a link and no menu had been loaded yet */
+  document.getElementById('back').addEventListener('click', function () { if (S.menu) return go(menuScreen); S.type = null; S.menuItem = null; if (S.intent) return go(S.zip ? loadMenu : zipScreen); typeScreen(); });
   document.getElementById('send').addEventListener('click', function () {
-    var name = document.getElementById('rname').value.trim(), phone = digits(document.getElementById('rphone').value);
-    if (!name || phone.length < 10) { var e2 = document.getElementById('rErr'); e2.textContent = 'Your name and a 10-digit mobile number.'; e2.hidden = false; return; }
-    post('request', { name: name, phone: phone, email: document.getElementById('remail').value.trim(), zip: S.zip, type: S.type ? S.type.id : (S.intent ? S.intent.id : ''), wanted: S.type ? S.type.name : (S.intent ? S.intent.t : ''), when: document.getElementById('rwhen').value.trim(), campaign: campaign }).then(function (res) {
-      if (!res.ok) return fail(res.error || 'Could not send that.', noneScreen);
+    var name = document.getElementById('rname').value.trim(), phone = digits(document.getElementById('rphone').value), rmail = document.getElementById('remail').value.trim();
+    var e2 = document.getElementById('rErr'), sendBtn = document.getElementById('send');
+    if (sendBtn.disabled) return;   // already sending: a second tap does nothing
+    function rerr(m) { e2.textContent = m; e2.hidden = false; sendBtn.disabled = false; sendBtn.textContent = 'Ask Carlo for a time'; }
+    if (!name || phone.length !== 10) return rerr('Your name and a 10-digit mobile number.');
+    if (rmail) { var rs = emailFix(rmail); if (rs && S.emailAsked !== rmail) { S.emailAsked = rs; document.getElementById('remail').value = rs; return rerr('I changed your email to ' + rs + '. If that is right, tap the button again. If not, fix it first.'); } if (!emailOk(rmail)) return rerr('That email does not look right. Check it, or leave it blank.'); }
+    sendBtn.disabled = true; sendBtn.textContent = 'Sending';
+    post('request', { name: name, phone: phone, email: rmail, zip: S.zip, type: S.type ? S.type.id : (S.intent ? S.intent.id : ''), wanted: S.type ? S.type.name : (S.intent ? S.intent.t : ''), when: document.getElementById('rwhen').value.trim(), campaign: campaign }).then(function (res) {
+      if (!res.ok) return rerr(res.error || 'Could not send that. Try once more, or text me.');
       receipt([]); stack = []; show('<h1>Thanks, ' + esc(name.split(' ')[0]) + '</h1><p>I have your number and I will text you with a time.</p><div class="row"><button class="btn quiet" id="again">Book something else</button></div>', { noBack: true }); wireAgain();
-    });
+    }).catch(function () { rerr('I could not reach the calendar just now. Try once more, or text me.'); });
   });
 }
 function cancelScreen() {
   loading('One moment');
   show('<h1>Cancel this appointment?</h1><p>If something came up, no problem. Tap below and the time opens for someone else. You can pick a new time right after.</p><div class="row"><button class="btn" id="yes">Cancel it</button><a class="btn quiet" href="sms:14152612099">Text Carlo</a></div>');
   document.getElementById('yes').addEventListener('click', function () {
-    post('cancel', { bookingId: qs.cancel, token: qs.tok || qs.t || '' }).then(function (res) { show(res.ok ? '<h1>Cancelled</h1><p>Thanks for letting me know. Want a different time instead?</p><div class="row"><a class="btn" href="' + esc(location.pathname + (res.type ? '?type=' + encodeURIComponent(res.type) : '')) + '">Pick a new time</a><a class="btn quiet" href="sms:14152612099">Text Carlo</a></div>' : '<p class="err">' + esc(res.error || 'Could not cancel that one; text me.') + '</p>'); });
+    post('cancel', { bookingId: qs.cancel, token: qs.tok || qs.t || '' }).then(function (res) { show(res.ok ? '<h1>Cancelled</h1><p>Thanks for letting me know. Want a different time instead?</p><div class="row"><a class="btn" href="' + esc(location.pathname + (res.type ? '?type=' + encodeURIComponent(res.type) : '')) + '">Pick a new time</a><a class="btn quiet" href="sms:14152612099">Text Carlo</a></div>' : '<p class="err">' + esc(res.error || 'Could not cancel that one; text me.') + '</p>'); }).catch(function () { show('<p class="err">I could not reach the calendar just now. Try again in a moment, or text me.</p><div class="row"><a class="btn quiet" href="sms:14152612099">Text Carlo</a></div>'); });
   });
 }
 if (demo) document.body.appendChild(el('<div class="demo">Demo</div>'));

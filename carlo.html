@@ -85,12 +85,13 @@ var demo = BRIDGE.indexOf('PASTE') === 0 || /[?&]demo=1/.test(location.search);
 var $screen = document.getElementById('screen');
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 function el(h) { var d = document.createElement('div'); d.innerHTML = h.trim(); return d.firstChild; }
-function show(h) { $screen.innerHTML = ''; $screen.appendChild(el('<div>' + h + '</div>')); window.scrollTo({ top: 0 }); }
+var CUR = '', HIDDEN_AT = 0;
+function show(h) { CUR = ''; $screen.innerHTML = ''; $screen.appendChild(el('<div>' + h + '</div>')); window.scrollTo({ top: 0 }); }
 function digits(s) { return String(s || '').replace(/\D/g, '').replace(/^1(\d{10})$/, '$1'); }
 function key() { try { return localStorage.getItem('bk_admin') || ''; } catch (e) { return ''; } }
 function setKey(k) { try { localStorage.setItem('bk_admin', k); } catch (e) {} }
 function post(body) {
-  body.ak = key();
+  body.ak = key(); body.v = 21;
   if (demo) return new Promise(function (res) { setTimeout(function () {
     if (body.op === 'config') return res(DEMO.config);
     if (body.op === 'adminbook') {
@@ -101,7 +102,7 @@ function post(body) {
       if (body.op === 'savesettings') { (body.types || []).forEach(function (x) { DEMO.config.types.forEach(function (t) { if (t.id === x.id) { t.minutes = parseInt(x.minutes, 10) || t.minutes; if (x.perGuest !== '' && x.perGuest != null) t.perGuest = parseInt(x.perGuest, 10) || 0; } }); }); DEMO.noVisitZips = body.noVisitZips; DEMO.noVisitBeyondMin = parseInt(body.noVisitBeyondMin, 10) || 0; DEMO.corridorMin = parseInt(body.corridorMin, 10) || 0; }
       return res({ ok: true, version: 'demo', types: DEMO.config.types.filter(function (t) { return t.mode !== 'info'; }).map(function (t) { return { id: t.id, name: t.name, mode: t.mode, minutes: t.minutes, perGuest: t.perGuest || 0, askGuests: !!t.askGuests, active: true }; }), noVisitZips: DEMO.noVisitZips || '', noVisitBeyondMin: DEMO.noVisitBeyondMin || 0, corridorMin: DEMO.corridorMin == null ? 15 : DEMO.corridorMin });
     }
-    if (/^(agenda|admincancel|adminmove|approve|plans|saveplan|savetemplate|saveevent|forgetvenue|applyweek|clearweek|closerequest|results|outcome)$/.test(body.op)) return res(demoAdmin(body));
+    if (/^(agenda|admincancel|adminmove|approve|plans|saveplan|savetemplate|saveevent|forgetvenue|calkeep|applyweek|clearweek|closerequest|results|outcome)$/.test(body.op)) return res(demoAdmin(body));
     res({ ok: false, error: 'demo' });
   }, 400); });
   return fetch(BRIDGE, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' } }).then(function (r) { return r.json(); });
@@ -138,6 +139,8 @@ function demoAdmin(body) {
   if (body.op === 'agenda') return { ok: true, today: addDays(0), bookings: X.bookings, requests: X.requests, callbacks: X.callbacks, commandCenterOn: false };
   if (body.op === 'closerequest') { X.callbacks = X.callbacks.filter(function (c) { return c.id !== body.id; }); return { ok: true }; }
   if (body.op === 'results') return { ok: true, today: addDays(0), rows: X.results };
+  if (body.op === 'calkeep') return { ok: true };
+  if (body.op === 'outcome' && body.rows) { body.rows.forEach(function (x) { demoAdmin({ op: 'outcome', bookingId: x.bookingId, outcome: x.outcome, sold: x.sold }); }); return { ok: true, saved: body.rows.length }; }
   if (body.op === 'outcome') { var rr = X.results.filter(function (x) { return x.id === body.bookingId; })[0]; rr.outcome = body.outcome === 'showed' ? 'Showed' : body.outcome === 'noshow' ? 'No-show' : ''; if (body.sold !== undefined) rr.sold = body.sold === '' ? '' : parseFloat(String(body.sold).replace(/[$,]/g, '')); if (body.outcome === 'noshow') rr.sold = ''; return { ok: true, outcome: rr.outcome, sold: rr.sold }; }
   if (body.op === 'admincancel') { X.bookings = X.bookings.filter(function (b) { return b.id !== body.bookingId; }); return { ok: true, emailed: body.sendEmail !== false }; }
   if (body.op === 'adminmove') { var b = X.bookings.filter(function (x) { return x.id === body.bookingId; })[0]; if (/^12:00/.test(body.start) && !body.force) return { ok: false, conflict: true, with: ['Lunch (12:00 PM to 1:00 PM)'], error: 'That time overlaps Lunch (12:00 PM to 1:00 PM)' };
@@ -165,12 +168,19 @@ function pad5(t) { var m = String(t || '').match(/^(\d{1,2}):(\d{2})/); return m
 function start() {
   if (!key() && !demo) return keyScreen();
   show('<p class="muted">Loading</p>');
-  post({ op: 'config' }).then(function (c) { if (!c.ok) return keyScreen(c.error); CFG = c; home(); }).catch(function () { keyScreen('Could not reach the engine.'); });
+  post({ op: 'config' }).then(function (c) { if (!c.ok) return c.error === 'bad key' ? keyScreen('That key was not accepted. Paste the admin key again.') : offlineScreen(c.error); CFG = c; home(); }).catch(function () { offlineScreen(); });
+}
+/* v2.1: no signal is not a reason to ask for the key again. The saved key stays where it is. */
+function offlineScreen(msg) {
+  show('<h1>Booking Center</h1><p class="err">' + esc(msg || 'I could not reach the engine. This is usually a weak signal.') + '</p><p class="muted">Your key is still saved on this phone. Try again when you have a connection.</p><div class="row"><button class="btn" id="again">Try again</button></div>');
+  document.getElementById('again').addEventListener('click', start);
 }
 function keyScreen(err) {
-  show('<h1>Your key</h1><p class="muted">The admin key from the Booking Center setup. It stays on this phone.</p>' + (err ? '<p class="err">' + esc(err) + '</p>' : '') + '<label for="k">Admin key</label><input id="k" autocomplete="off"><div class="row"><button class="btn" id="save">Save and continue</button></div>');
-  document.getElementById('save').addEventListener('click', function () { setKey(document.getElementById('k').value.trim()); start(); });
+  show('<h1>Your key</h1><p class="muted">The admin key from the Booking Center setup. It stays on this phone.</p>' + (err ? '<p class="err">' + esc(err) + '</p>' : '') + '<label for="k">Admin key</label><input id="k" autocomplete="off"><div class="row"><button class="btn" id="save">Save and continue</button>' + (key() ? '<button class="btn quiet" id="keep">Keep my saved key and try again</button>' : '') + '</div><p class="err" id="kErr" hidden>Paste the key first.</p>');
+  document.getElementById('save').addEventListener('click', function () { var v = document.getElementById('k').value.trim(); if (!v) { document.getElementById('kErr').hidden = false; return; } setKey(v); start(); });   // a blank box never replaces a saved key
+  var keep = document.getElementById('keep'); if (keep) keep.addEventListener('click', start);
 }
+function emailOk(e) { return /^[^@\s]+@[^@\s.]+(\.[^@\s.]+)*\.[A-Za-z]{2,}$/.test(e) && e.indexOf('..') < 0; }
 function todayStr() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function form(prev) {
   prev = prev || {};
@@ -202,7 +212,8 @@ function submit(force) {
   var errEl = document.getElementById('err'); function err(m) { errEl.textContent = m; errEl.hidden = false; }
   if (!b.name) return err('A name.');
   if (!b.date || !b.start) return err('Day and start time.');
-  if (b.phone && b.phone.length < 10) return err('Mobile should be 10 digits, or leave it blank.');
+  if (b.phone && b.phone.length !== 10) return err('Mobile should be 10 digits, or leave it blank. You typed ' + b.phone.length + '.');
+  if (b.email && !emailOk(b.email)) return err('That email does not look right. Fix it, or leave it blank.');
   var btn = document.getElementById('book'); btn.disabled = true; btn.textContent = 'Booking';
   post(b).then(function (res) {
     if (!res.ok) {
@@ -216,7 +227,7 @@ function submit(force) {
       }
       return err(res.error || 'Something went wrong.');
     }
-    show('<h1>Booked</h1><p class="ok">' + esc(res.when) + '</p><p>' + esc(res.where || '') + '</p>' + (res.clash && res.clash.length ? '<p class="muted small">Booked over: ' + esc(res.clash.join(', ')) + '</p>' : '') + '<p class="muted small">' + esc(res.intake || '') + (b.sendEmail && b.email ? ' · confirmation emailed' : ' · no email sent') + '</p><div class="row"><button class="btn" id="another">Book another</button><button class="btn quiet" id="toMenu2">Back to menu</button></div>');
+    show('<h1>Booked</h1><p class="ok">' + esc(res.when) + '</p><p>' + esc(res.where || '') + '</p>' + (res.clash && res.clash.length ? '<p class="muted small">Booked over: ' + esc(res.clash.join(', ')) + '</p>' : '') + '<p class="muted small">' + esc(res.intake || '') + (res.emailFailed ? '' : b.sendEmail && b.email ? ' · confirmation emailed' : ' · no email sent') + '</p>' + (res.emailFailed ? '<p class="err">The confirmation email could not be delivered to ' + esc(b.email) + '. Text or call them so they know.</p>' : '') + '<div class="row"><button class="btn" id="another">Book another</button><button class="btn quiet" id="toMenu2">Back to menu</button></div>');
     document.getElementById('another').addEventListener('click', function () { form({ type: b.type, date: b.date }); });
     document.getElementById('toMenu2').addEventListener('click', home);
   }).catch(function () { btn.disabled = false; btn.textContent = 'Book it'; err('Could not reach the engine.'); });
@@ -278,6 +289,11 @@ function needEngine(res, title) {
   show('<h1>' + esc(title) + '</h1><p class="err">' + esc(res && res.error === 'unknown op' ? 'The Booking Engine needs its latest update before this screen works.' : ((res && res.error) || 'Could not reach the engine.')) + '</p>' + backRow());
   wireBack();
 }
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) { HIDDEN_AT = Date.now(); return; }
+  /* v2.1: back in the app after a few minutes away: a list that was left open is read again */
+  if (HIDDEN_AT && Date.now() - HIDDEN_AT > 3 * 60000) { if (CUR === 'home') home(); else if (CUR === 'schedule') scheduleScreen(); else if (CUR === 'requests') requestsScreen(); }
+});
 function home() {
   show('<h1>Booking Center</h1><div class="menu">' +
     '<button class="item" id="mSched"><div class="t"><span>My schedule</span><span class="pill" id="nSched" hidden></span></div><div class="d" id="dSched">What is booked, with Text, Call and Email ready to send</div></button>' +
@@ -287,6 +303,7 @@ function home() {
     '<button class="item" id="mPlan"><div class="t"><span>Day planner</span></div><div class="d">Open the days you will work and choose what each one offers</div></button>' +
     '<button class="item" id="mSet"><div class="t"><span>Settings</span></div><div class="d">Appointment lengths, zip codes, reminder wording</div></button>' +
     '</div><div class="row"><a class="btn quiet" href="index.html" target="_blank" rel="noopener">Open the customer page</a></div>');
+  CUR = 'home';
   document.getElementById('mSched').addEventListener('click', function () { scheduleScreen(); });
   document.getElementById('mWait').addEventListener('click', function () { requestsScreen(); });
   document.getElementById('mBook').addEventListener('click', function () { form(); });
@@ -315,7 +332,10 @@ function bookingCard(b, acts) {
   if (b.guests) extra.push('Guests expected: ' + b.guests);
   for (var k in (b.answers || {})) extra.push(k + ': ' + b.answers[k]);
   return '<div class="card"><div class="when">' + esc(hm12(b.start) + ' to ' + hm12(b.end)) + ' · ' + esc(b.type) + '</div><div class="who">' + esc(b.name) + '</div>' +
-    '<div class="muted small">' + esc(b.where || '') + '</div>' + (extra.length ? '<div class="muted small">' + esc(extra.join(' · ')) + '</div>' : '') + (b.commandCenter && b.commandCenter !== 'pending' ? '<div class="muted small">' + esc(b.commandCenter) + '</div>' : '') + '<div class="acts">' + acts + '</div></div>';
+    '<div class="muted small">' + esc(b.where || '') + '</div>' + (extra.length ? '<div class="muted small">' + esc(extra.join(' · ')) + '</div>' : '') + (b.commandCenter && b.commandCenter !== 'pending' ? '<div class="muted small">' + esc(b.commandCenter) + '</div>' : '') +
+    (b.emailFailed ? '<div class="err small" style="margin-top:6px">Their confirmation email could not be delivered. Text or call them so they know they are booked.</div>' : '') +
+    (b.calMoved ? '<div class="note" style="margin-top:8px">Your calendar shows this at ' + esc(b.calMoved.label) + ', but the booking and the customer still say ' + esc(b.dayLabel + ', ' + b.clock) + '. Until you choose, both times are kept free.<div class="acts"><button class="sbtn go" data-caluse="' + esc(b.id) + '">Use the calendar time</button><button class="sbtn" data-calkeep="' + esc(b.id) + '">Keep the booking time</button></div></div>' : '') +
+    '<div class="acts">' + acts + '</div></div>';
 }
 function scheduleScreen(msg) {
   show('<p class="muted">Loading your schedule</p>');
@@ -328,16 +348,22 @@ function scheduleScreen(msg) {
       if (b.date !== last) { html += '<h2>' + esc(b.dayLabel) + (b.date === a.today ? ' · today' : '') + '</h2>'; last = b.date; }
       html += bookingCard(b, contactBtns(b) + '<button class="sbtn" data-move="' + i + '">Move</button><button class="sbtn warn" data-cancel="' + i + '">Cancel</button>');
     });
-    show(html + backRow()); wireBack();
+    show(html + backRow()); wireBack(); CUR = 'schedule';
+    function byId(id) { return a.bookings.filter(function (x) { return x.id === id; })[0]; }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-caluse]'), function (el2) { el2.addEventListener('click', function () { var bb = byId(el2.getAttribute('data-caluse')); moveScreen(bb, { date: bb.calMoved.date, start: bb.calMoved.start, fromCal: true }); }); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-calkeep]'), function (el2) { el2.addEventListener('click', function () {
+      var bb = byId(el2.getAttribute('data-calkeep')); el2.disabled = true; el2.textContent = 'Working';
+      post({ op: 'calkeep', bookingId: bb.id }).then(function (r) { scheduleScreen(r.ok ? 'Put ' + bb.name.split(' ')[0] + ' back at ' + bb.dayLabel + ', ' + bb.clock + ' on your calendar.' : (r.error || 'Could not change the calendar.')); }).catch(function () { scheduleScreen('Could not reach the engine.'); });
+    }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-move]'), function (el2) { el2.addEventListener('click', function () { moveScreen(a.bookings[+el2.getAttribute('data-move')]); }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-cancel]'), function (el2) { el2.addEventListener('click', function () { cancelBookingScreen(a.bookings[+el2.getAttribute('data-cancel')]); }); });
   }).catch(function () { needEngine(null, 'My schedule'); });
 }
 function moveScreen(b, prev) {
   prev = prev || {};
-  show('<h1>Move ' + esc(b.name.split(' ')[0]) + '</h1><p class="muted">' + esc(b.type) + ', now ' + esc(b.dayLabel) + ' at ' + esc(b.clock) + '.</p>' +
+  show('<h1>Move ' + esc(b.name.split(' ')[0]) + '</h1><p class="muted">' + esc(b.type) + ', now ' + esc(b.dayLabel) + ' at ' + esc(b.clock) + '.' + (prev.fromCal ? ' The time below is where it sits on your calendar. Moving it tells the customer.' : '') + '</p>' +
     '<div class="two"><div><label for="mvDate">New day</label><input id="mvDate" type="date" value="' + esc(prev.date || b.date) + '"></div><div><label for="mvStart">New start time</label><input id="mvStart" type="time" step="900" value="' + esc(prev.start || pad5(Math.floor(b.start / 60) + ':' + ('0' + b.start % 60).slice(-2))) + '"></div></div>' +
-    (b.email ? '<label class="check"><input type="checkbox" id="mvMail" checked> Email them the new time</label>' : '<p class="muted small">No email on file, so text them the new time yourself.</p>') +
+    (b.email ? '<label class="check"><input type="checkbox" id="mvMail"' + (prev.sendEmail === false ? '' : ' checked') + '> Email them the new time</label>' : '<p class="muted small">No email on file, so text them the new time yourself.</p>') +
     '<div class="row"><button class="btn" id="mvGo">Move it</button><button class="btn quiet" id="mvBack">Back to schedule</button></div><p class="err" id="mvErr" hidden></p>');
   document.getElementById('mvBack').addEventListener('click', function () { scheduleScreen(); });
   function go(force) {
@@ -371,17 +397,17 @@ function cancelBookingScreen(b) {
     }).catch(function () { btn.disabled = false; btn.textContent = 'Cancel the appointment'; var e3 = document.getElementById('cxErr'); e3.textContent = 'Could not reach the engine.'; e3.hidden = false; });
   });
 }
-function requestsScreen(msg) {
+function requestsScreen(msg, bad) {
   show('<p class="muted">Loading requests</p>');
   post({ op: 'agenda' }).then(function (a) {
     if (!a.ok) return needEngine(a, 'Waiting for you');
     AG = a;
-    var html = '<h1>Waiting for you</h1>' + (msg ? '<p class="ok">' + esc(msg) + '</p>' : '') +
+    var html = '<h1>Waiting for you</h1>' + (msg ? '<p class="' + (bad ? 'err' : 'ok') + '">' + esc(msg) + '</p>' : '') +
       '<p class="muted">These customers are far enough away that they picked a few times instead of booking one. Confirm the one that suits your route and they get the confirmation email.</p>';
     var cbs = a.callbacks || [];
     if (!a.requests.length && !cbs.length) html += '<p class="muted">Nothing is waiting on you.</p>';
     a.requests.forEach(function (r, i) {
-      html += '<div class="card"><div class="who">' + esc(r.name) + '</div><div class="when">' + esc(r.type) + '</div><div class="muted small">' + esc(r.where || r.zip || '') + '</div><div class="acts">' +
+      html += '<div class="card"><div class="who">' + esc(r.name) + '</div><div class="when">' + esc(r.type) + '</div><div class="muted small">' + esc(r.where || r.zip || '') + '</div>' + (r.overdue ? '<div class="err small" style="margin-top:6px">Waiting longer than you promised. They have not been told anything yet.</div>' : '') + '<div class="acts">' +
         r.choices.map(function (c, k) { return '<button class="sbtn go" data-ok="' + i + ':' + k + '">Confirm ' + esc(c.label) + '</button>'; }).join('') + '</div><div class="acts">' + contactBtns(r) + '<button class="sbtn warn" data-no="' + i + '">Decline</button></div></div>';
     });
     if (cbs.length) {
@@ -391,16 +417,25 @@ function requestsScreen(msg) {
           (c.commandCenter ? '<div class="muted small">' + esc(c.commandCenter) + '</div>' : '') + '<div class="acts">' + contactBtns({ phone: c.phone, email: c.email, text: c.text, emailSubject: 'Finding you a time', emailBody: c.text }) + '<button class="sbtn" data-cb="' + i + '">Done</button></div></div>';
       });
     }
-    show(html + backRow()); wireBack();
+    show(html + backRow()); wireBack(); CUR = 'requests';
     Array.prototype.forEach.call(document.querySelectorAll('[data-cb]'), function (el2) { el2.addEventListener('click', function () {
       el2.disabled = true;
-      post({ op: 'closerequest', id: cbs[+el2.getAttribute('data-cb')].id }).then(function (res) { requestsScreen(res.ok ? 'Marked ' + cbs[+el2.getAttribute('data-cb')].name + ' as handled.' : (res.error || 'Could not update it.')); }).catch(function () { requestsScreen('Could not reach the engine.'); });
+      post({ op: 'closerequest', id: cbs[+el2.getAttribute('data-cb')].id }).then(function (res) { requestsScreen(res.ok ? 'Marked ' + cbs[+el2.getAttribute('data-cb')].name + ' as handled.' : (res.error || 'Could not update it.'), !res.ok); }).catch(function () { requestsScreen('Could not reach the engine.', true); });
     }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-ok]'), function (el2) { el2.addEventListener('click', function () {
       var p = el2.getAttribute('data-ok').split(':'), r = a.requests[+p[0]];
       el2.disabled = true; el2.textContent = 'Confirming';
-      post({ op: 'approve', bookingId: r.id, choice: +p[1] }).then(function (res) { requestsScreen(res.ok ? 'Confirmed ' + r.name + ' for ' + (res.when || r.choices[+p[1]].label) + '. It is on your calendar and they have the confirmation.' : (res.error || 'Could not confirm it.')); })
-        .catch(function () { requestsScreen('Could not reach the engine.'); });
+      (function confirmIt(force) {
+        post({ op: 'approve', bookingId: r.id, choice: +p[1], force: !!force }).then(function (res) {
+          if (res.conflict) {   // v2.1: someone else took that time while this waited
+            show('<h1>That time is taken</h1><p>' + esc(res.error) + '</p><p class="muted">Confirming ' + esc(r.name.split(' ')[0]) + ' anyway puts both on your calendar at once.</p><div class="row"><button class="btn ghost" id="apAny">Confirm it anyway</button><button class="btn quiet" id="apBack">Back to the list</button></div>');
+            document.getElementById('apAny').addEventListener('click', function () { document.getElementById('apAny').disabled = true; confirmIt(true); });
+            document.getElementById('apBack').addEventListener('click', function () { requestsScreen(); });
+            return;
+          }
+          requestsScreen(res.ok ? 'Confirmed ' + r.name + ' for ' + (res.when || r.choices[+p[1]].label) + '. It is on your calendar' + (res.emailFailed ? ', but their confirmation email could not be delivered. Text or call them.' : ' and they have the confirmation.') : (res.error || 'Could not confirm it.'), !res.ok || !!res.emailFailed);
+        }).catch(function () { requestsScreen('Could not reach the engine.', true); });
+      })(false);
     }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-no]'), function (el2) { el2.addEventListener('click', function () { declineScreen(a.requests[+el2.getAttribute('data-no')]); }); });
   }).catch(function () { needEngine(null, 'Waiting for you'); });
@@ -411,46 +446,68 @@ function declineScreen(r) {
     '<div class="row"><button class="btn" id="dcGo">Send the decline</button><button class="btn quiet" id="dcBack">Back</button></div>');
   document.getElementById('dcBack').addEventListener('click', function () { requestsScreen(); });
   document.getElementById('dcGo').addEventListener('click', function () {
-    post({ op: 'approve', bookingId: r.id, decline: true, note: document.getElementById('dcNote').value.trim() }).then(function (res) { requestsScreen(res.ok ? 'Declined ' + r.name + '. They have been emailed.' : (res.error || 'Could not decline it.')); }).catch(function () { requestsScreen('Could not reach the engine.'); });
+    post({ op: 'approve', bookingId: r.id, decline: true, note: document.getElementById('dcNote').value.trim() }).then(function (res) { requestsScreen(res.ok ? 'Declined ' + r.name + '. They have been emailed.' : (res.error || 'Could not decline it.'), !res.ok); }).catch(function () { requestsScreen('Could not reach the engine.', true); });
   });
 }
 /* ── Results: who showed and what sold ── */
 function money(n) { n = Number(n || 0); return '$' + n.toLocaleString('en-US', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }); }
-function resultsScreen(msg) {
+function resultsScreen(msg, bad) {
   show('<p class="muted">Loading results</p>');
   post({ op: 'results' }).then(function (r) {
     if (!r.ok) return needEngine(r, 'Results');
-    var html = '<h1>Results</h1>' + (msg ? '<p class="ok">' + esc(msg) + '</p>' : '') + '<p class="muted">Today and the last three weeks. Tap Showed or No-show, and type what you sold.</p>';
+    var html = '<h1>Results</h1>' + (msg ? '<p class="' + (bad ? 'err' : 'ok') + '">' + esc(msg) + '</p>' : '') + '<p class="muted">Today and the last three weeks. Mark each one Showed or No-show, type what you sold, then tap Save all. Nothing is saved until you do.</p>';
     if (!r.rows.length) html += '<p class="muted">No appointments yet in that stretch.</p>';
     var byDay = {}, order = [];
-    r.rows.forEach(function (x, i) { x._i = i; if (!byDay[x.date]) { byDay[x.date] = []; order.push(x.date); } byDay[x.date].push(x); });
+    r.rows.forEach(function (x, i) { x._i = i; x._out = x.outcome === 'Showed' ? 'showed' : x.outcome === 'No-show' ? 'noshow' : ''; x._sold = x.sold === '' || x.sold == null ? '' : String(x.sold); if (!byDay[x.date]) { byDay[x.date] = []; order.push(x.date); } byDay[x.date].push(x); });
     order.forEach(function (d) {
       var list = byDay[d], showed = list.filter(function (x) { return x.outcome === 'Showed'; }).length, noshow = list.filter(function (x) { return x.outcome === 'No-show'; }).length, sold = list.reduce(function (a, x) { return a + (Number(x.sold) || 0); }, 0);
       html += '<h2>' + esc(list[0].dayLabel) + (d === r.today ? ' · today' : '') + (list[0].venue ? ' · ' + esc(list[0].venue) : '') + '</h2>' +
         '<p class="muted small" style="margin-top:-4px">' + list.length + ' booked · ' + showed + ' showed · ' + noshow + ' no-show · ' + esc(money(sold)) + ' sold</p>';
       list.forEach(function (x) {
         html += '<div class="card"><div class="when">' + esc(x.clock) + ' · ' + esc(x.type) + '</div><div class="who">' + esc(x.name) + '</div><div class="acts">' +
-          '<button class="sbtn' + (x.outcome === 'Showed' ? ' go' : '') + '" data-out="' + x._i + ':showed">Showed</button>' +
-          '<button class="sbtn' + (x.outcome === 'No-show' ? ' warn' : '') + '" data-out="' + x._i + ':noshow">No-show</button>' +
-          '<span style="display:inline-flex;align-items:center;gap:6px;flex:1 1 150px"><span class="muted small">Sold $</span><input inputmode="decimal" data-sold="' + x._i + '" value="' + esc(x.sold === '' || x.sold == null ? '' : x.sold) + '" style="padding:7px 10px" placeholder="0"></span>' +
-          '<button class="sbtn" data-save="' + x._i + '">Save</button></div></div>';
+          '<button class="sbtn" data-out="' + x._i + ':showed">Showed</button>' +
+          '<button class="sbtn" data-out="' + x._i + ':noshow">No-show</button>' +
+          '<span style="display:inline-flex;align-items:center;gap:6px;flex:1 1 150px"><span class="muted small">Sold $</span><input inputmode="decimal" data-sold="' + x._i + '" value="' + esc(x._sold) + '" style="padding:7px 10px" placeholder="0"></span>' +
+          '<button class="sbtn" data-clear="' + x._i + '">Clear</button></div></div>';
       });
     });
+    if (r.rows.length) html += '<div class="row" style="position:sticky;bottom:10px"><button class="btn" id="rsSave">Save all</button></div><p class="err" id="rsErr" hidden></p>';
     show(html + backRow()); wireBack();
-    function send(x, outcome, sold) {
-      var body = { op: 'outcome', bookingId: x.id, outcome: outcome };
-      if (sold !== undefined) body.sold = sold;
-      post(body).then(function (res) { resultsScreen(res.ok ? x.name + ': ' + (res.outcome || 'cleared') + (res.sold !== '' && res.sold != null ? ', ' + money(res.sold) + ' sold' : '') + '.' : (res.error || 'Could not save.')); }).catch(function () { resultsScreen('Could not reach the engine.'); });
+    function paint() {
+      r.rows.forEach(function (x) {
+        var a = document.querySelector('[data-out="' + x._i + ':showed"]'), b2 = document.querySelector('[data-out="' + x._i + ':noshow"]');
+        a.className = 'sbtn' + (x._out === 'showed' ? ' go' : ''); b2.className = 'sbtn' + (x._out === 'noshow' ? ' warn' : '');
+      });
+      var n = changed().length, sb = document.getElementById('rsSave'); if (sb) sb.textContent = n ? 'Save all (' + n + ' not saved yet)' : 'Save all';
     }
+    function was(x) { return x.outcome === 'Showed' ? 'showed' : x.outcome === 'No-show' ? 'noshow' : ''; }
+    function changed() { return r.rows.filter(function (x) { return x._out !== was(x) || String(x._sold).trim() !== (x.sold === '' || x.sold == null ? '' : String(x.sold)); }); }
     Array.prototype.forEach.call(document.querySelectorAll('[data-out]'), function (el2) { el2.addEventListener('click', function () {
-      var p = el2.getAttribute('data-out').split(':'), x = r.rows[+p[0]], want = p[1] === 'showed' ? 'Showed' : 'No-show';
-      var typed = document.querySelector('[data-sold="' + p[0] + '"]').value.trim();
-      send(x, x.outcome === want ? '' : p[1], p[1] === 'showed' && x.outcome !== want ? typed : undefined);
+      var p = el2.getAttribute('data-out').split(':'), x = r.rows[+p[0]];
+      x._out = p[1];   // tapping the one already lit keeps it lit; Clear is the way to undo
+      if (p[1] === 'noshow') { x._sold = ''; document.querySelector('[data-sold="' + p[0] + '"]').value = ''; }
+      paint();
     }); });
-    Array.prototype.forEach.call(document.querySelectorAll('[data-save]'), function (el2) { el2.addEventListener('click', function () {
-      var i = el2.getAttribute('data-save'), x = r.rows[+i];
-      send(x, 'showed', document.querySelector('[data-sold="' + i + '"]').value.trim());
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sold]'), function (inp) { inp.addEventListener('input', function () {
+      var x = r.rows[+inp.getAttribute('data-sold')]; x._sold = inp.value.trim();
+      if (x._sold !== '' && x._out !== 'showed') x._out = 'showed';   // an amount means they showed
+      paint();
     }); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-clear]'), function (el2) { el2.addEventListener('click', function () {
+      var x = r.rows[+el2.getAttribute('data-clear')]; x._out = ''; x._sold = ''; document.querySelector('[data-sold="' + x._i + '"]').value = ''; paint();
+    }); });
+    var sb = document.getElementById('rsSave');
+    if (sb) sb.addEventListener('click', function () {
+      var list = changed(), errEl = document.getElementById('rsErr');
+      if (!list.length) { errEl.textContent = 'Nothing has changed since the last save.'; errEl.hidden = false; return; }
+      for (var i = 0; i < list.length; i++) if (list[i]._sold !== '' && isNaN(parseFloat(String(list[i]._sold).replace(/[$,\s]/g, '')))) { errEl.textContent = 'The amount for ' + list[i].name + ' should be a number.'; errEl.hidden = false; return; }
+      sb.disabled = true; sb.textContent = 'Saving';
+      post({ op: 'outcome', rows: list.map(function (x) { return { bookingId: x.id, outcome: x._out, sold: x._out === 'showed' ? x._sold : '' }; }) }).then(function (res) {
+        if (res.ok) return resultsScreen('Saved ' + list.length + (list.length === 1 ? ' appointment.' : ' appointments.'));
+        sb.disabled = false; paint(); errEl.textContent = (res.error || 'Could not save.') + ' Nothing you typed is lost; fix it and tap Save all again.'; errEl.hidden = false;
+      }).catch(function () { sb.disabled = false; paint(); errEl.textContent = 'Could not reach the engine. Nothing you typed is lost; tap Save all again.'; errEl.hidden = false; });
+    });
+    paint();
   }).catch(function () { needEngine(null, 'Results'); });
 }
 /* ── Day planner ── */
@@ -496,8 +553,8 @@ function plannerScreen(msg, fresh) {
         (canOpen || canClose ? '<div class="acts" style="margin:0 0 10px">' + (canOpen ? '<button class="sbtn go" data-open="' + esc(k) + '">Use my standard week</button>' : '') + (canClose ? '<button class="sbtn" data-close="' + esc(k) + '">Close this week</button>' : '') + '</div>' : '') + '<div class="menu">';
       list.forEach(function (d) {
         var unopened = !p.autoWeek && !d.custom;
-        html += '<button class="item" data-day="' + d._i + '"><div class="t"><span>' + esc(d.label) + '</span><span class="pill ' + esc(d.mode) + '">' + esc(d.mode === 'event' ? 'Event' : MODE_NAME[d.mode] || d.mode) + '</span></div>' +
-          '<div class="d">' + esc(unopened ? 'Not opened' : ((d.mode === 'event' ? t12(d.start) + ' to ' + t12(d.end) + ' · ' + (d.venue || 'Event') : dayLine(d)) + zoneText(d) + (p.autoWeek && d.custom && d.mode !== 'event' ? ' · set by you' : ''))) + (d.booked ? ' · ' + d.booked + ' booked' : '') + '</div></button>';
+        html += '<button class="item" data-day="' + d._i + '"><div class="t"><span>' + esc(d.label) + '</span><span class="pill ' + esc(d.closedBy ? 'closed' : d.mode) + '">' + esc(d.closedBy ? 'Closed' : d.mode === 'event' ? 'Event' : MODE_NAME[d.mode] || d.mode) + '</span></div>' +
+          '<div class="d">' + (d.closedBy ? esc('Closed by your calendar: ' + d.closedBy) + ' · ' : '') + (d.later ? esc('Customers can book from ' + d.opensOn) + ' · ' : '') + esc(unopened ? 'Not opened' : ((d.mode === 'event' ? t12(d.start) + ' to ' + t12(d.end) + ' · ' + (d.venue || 'Event') : dayLine(d)) + zoneText(d) + (p.autoWeek && d.custom && d.mode !== 'event' ? ' · set by you' : ''))) + (d.booked ? ' · ' + d.booked + ' booked' : '') + '</div></button>';
       });
       html += '</div>';
     });
@@ -618,7 +675,8 @@ function dayScreen(d, opts) {
   if (conv) seed = { mode: 'open', sections: [{ start: opts.start || d.start || PL.earliest, end: opts.end || d.end || PL.doneBy, mode: opts.kind, offer: [] }], zone: '', note: d.note || '' };
   if (opts.closed) seed = { mode: 'closed', sections: seed.sections, zone: seed.zone, zones: seed.zones, note: seed.note };
   else if (opts.kind && !conv && seed.mode === 'closed') seed = { mode: 'open', sections: seed.sections, zone: seed.zone, zones: seed.zones, note: seed.note };
-  show('<h1>' + esc(d.label) + '</h1><p class="muted">' + (conv ? 'This is a Service Event day right now. Saving below turns it into a regular day and removes the event.' : unopened ? 'Not opened: customers cannot book this day. Set it below and save to open it.' : d.custom ? (PL.autoWeek ? 'You set this day by hand.' : 'Open. Customers can book it as set below.') : 'Following your standard ' + esc(d.label.split(' ')[0]) + '.') + (d.booked ? ' ' + d.booked + ' already booked; changing the day does not move or cancel them.' : '') + (d.lockedZones && d.lockedZones.length ? ' The first visit booked settled this day on ' + esc(d.lockedZones.join(' or ')) + '.' : '') + '</p>' + planEditor(seed, false) +
+  show('<h1>' + esc(d.label) + '</h1><p class="muted">' + (conv ? 'This is a Service Event day right now. Saving below turns it into a regular day and removes the event.' : unopened ? 'Not opened: customers cannot book this day. Set it below and save to open it.' : d.custom ? (PL.autoWeek ? 'You set this day by hand.' : 'Open. Customers can book it as set below.') : 'Following your standard ' + esc(d.label.split(' ')[0]) + '.') + (d.booked ? ' ' + d.booked + ' already booked; changing the day does not move or cancel them.' : '') + (d.lockedZones && d.lockedZones.length ? ' The first visit booked settled this day on ' + esc(d.lockedZones.join(' or ')) + '.' : '') + '</p>' +
+    (d.closedBy ? '<div class="note">Your calendar has an all-day entry, "' + esc(d.closedBy) + '", so customers cannot book this day whatever is set below. Remove or rename that entry to open it.</div>' : '') + planEditor(seed, false) +
     '<div class="row"><button class="btn" id="dySave">' + (conv ? 'Save as a regular day' : unopened ? 'Open this day' : 'Save this day') + '</button>' + (d.custom && !conv ? '<button class="btn ghost" id="dyReset">' + (PL.autoWeek ? 'Back to my standard week' : 'Close this day') + '</button>' : '') + '<button class="btn quiet" id="dyBack">Cancel</button></div><p class="err" id="dyErr" hidden></p>' +
     '<p class="muted small" style="margin-top:18px">Running a Service Event at a venue this day? Choose Service Event under "Where I am".</p>');
   /* back from the event form without saving: put the sections back as they were, with the chosen place */
@@ -641,7 +699,7 @@ function dayScreen(d, opts) {
   var rs = document.getElementById('dyReset'); if (rs) rs.addEventListener('click', function () { send({ mode: 'default' }, PL.autoWeek ? d.label + ' is back to your standard week.' : d.label + ' is closed again.'); });
 }
 /* ── Events: a venue day in sections, each with its own appointment length ── */
-var EVS = [];
+var EVS = [], REPLACE_OK = '';
 function evMin(t) { var m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; }
 function evFits(x) { var a = evMin(x.start), b = evMin(x.end), n = parseInt(x.slotMin, 10); if (a == null || b == null || b <= a || !(n >= 10)) return ''; var k = Math.floor((b - a) / n); return k < 1 ? 'Too short for one appointment' : 'Room for ' + k + (k === 1 ? ' appointment' : ' appointments'); }
 function syncEvSecs() { EVS.forEach(function (x, i) { var a = document.getElementById('evS' + i), z = document.getElementById('evE' + i), n = document.getElementById('evN' + i); if (a) x.start = a.value; if (z) x.end = z.value; if (n) x.slotMin = n.value.trim(); }); }
@@ -732,7 +790,7 @@ function eventScreen(d, seed) {
     syncEvSecs();
     var v = function (id) { var e2 = document.getElementById(id); return e2 ? e2.value.trim() : ''; };
     var secs = EVS.map(function (x) { return { start: x.start, end: x.end, slotMin: x.slotMin }; }).sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
-    return { op: 'saveevent', date: base ? base.date : v('evDate'), venue: v('evVenue'), address: v('evAddr'), findMe: v('evFind'), sections: secs,
+    return { op: 'saveevent', replace: !!base || REPLACE_OK === v('evDate'), date: base ? base.date : v('evDate'), venue: v('evVenue'), address: v('evAddr'), findMe: v('evFind'), sections: secs,
       start: secs.length ? secs[0].start : '', end: secs.length ? secs[secs.length - 1].end : '', slotMin: secs.length ? secs[0].slotMin : '45', note: v('evNote'), eventId: v('evId') };
   }
   var errEl = document.getElementById('evErr'); function err(m) { errEl.textContent = m; errEl.hidden = false; }
@@ -749,8 +807,12 @@ function eventScreen(d, seed) {
     }
     var btn = document.getElementById('evSave'); btn.disabled = true; btn.textContent = 'Saving';
     post(b).then(function (r) {
-      if (!r.ok) { btn.disabled = false; btn.textContent = isNew ? 'Add this event day' : 'Save event day'; return err(r.error || 'Could not save the event.'); }
-      PL = r; eventSavedScreen(r, b);
+      if (!r.ok) {
+        btn.disabled = false; btn.textContent = isNew ? 'Add this event day' : 'Save event day';
+        if (r.exists) { REPLACE_OK = b.date; btn.textContent = 'Replace that day with this event'; return err(r.error + ' Tap the button again to replace it, or pick another day.'); }
+        return err(r.error || 'Could not save the event.');
+      }
+      REPLACE_OK = ''; PL = r; eventSavedScreen(r, b);
     }).catch(function () { btn.disabled = false; btn.textContent = isNew ? 'Add this event day' : 'Save event day'; err('Could not reach the engine.'); });
   });
   var evK = document.getElementById('evKind'); if (evK) evK.addEventListener('change', function () { if (evK.value === 'event') return; var b = read(); dayScreen(base, { kind: evK.value, start: b.start, end: b.end }); });
@@ -766,7 +828,7 @@ function eventSavedScreen(r, b) {
   var day = (r.days || []).filter(function (x) { return x.date === b.date; })[0];
   show('<h1>Event saved</h1><p class="ok">' + esc((day ? day.label : b.date) + (b.venue ? ' at ' + b.venue : '')) + ', ' + esc(t12(b.start) + ' to ' + t12(b.end)) + '.</p>' +
     (r.warn ? '<p class="err">' + esc(r.warn) + '</p>' : '') +
-    '<p class="muted">Customers can book it now. Send them this link and it opens straight on this event.</p>' + linkBox(r.link) +
+    '<p class="muted">' + (r.opensOn ? 'This is further out than customers can book. They will be able to book it from ' + esc(r.opensOn) + ', and the link works from then.' : 'Customers can book it now. Send them this link and it opens straight on this event.') + '</p>' + linkBox(r.link) +
     '<div class="row"><button class="btn ghost" id="esMore">Add another day of this event</button><button class="btn quiet" id="esBack">Back to the planner</button></div>');
   wireLink(r.link, b.venue || 'Cutco event');
   document.getElementById('esBack').addEventListener('click', function () { plannerScreen('', r); });
