@@ -456,7 +456,7 @@ function doneScreen(res, name) {
 }
 function wireAgain() { var a = document.getElementById('again'); if (a) a.addEventListener('click', function () { S.zip = ''; typeScreen(); }); }
 function makeIcs(res) {
-  var p = S.day.date.split('-'), s = S.win.s, e = s + (S.type.totalMinutes || S.type.minutes || 60);
+  var p = S.day.date.split('-'), s = S.win.s, e = S.type.mode === 'venue' && S.win.e > s ? S.win.e : s + (S.type.totalMinutes || S.type.minutes || 60);   // an event time carries its own length
   function z(n) { return (n < 10 ? '0' : '') + n; }
   function stamp(min) { return p[0] + p[1] + p[2] + 'T' + z(Math.floor(min / 60)) + z(min % 60) + '00'; }
   var body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Cutco Carlo//Booking//EN', 'BEGIN:VEVENT', 'UID:' + (res.bookingId || 'x') + '@cutcocarlo', 'DTSTART;TZID=America/Los_Angeles:' + stamp(s), 'DTEND;TZID=America/Los_Angeles:' + stamp(e), 'SUMMARY:' + S.type.name + ' with Carlo', 'LOCATION:' + String(res.where || '').replace(/,/g, '\\,'), 'DESCRIPTION:' + (res.findMe || '').replace(/,/g, '\\,'), 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');

@@ -98,10 +98,10 @@ function post(body) {
       return res({ ok: true, confirmed: true, when: body.date + ', ' + body.start, where: body.address || (body.type.indexOf('zoom') === 0 ? 'Zoom' : 'Phone'), intake: body.phone ? 'Command Center: new row added with a Deck ID' : 'Command Center: skipped (no phone)', clash: body.force ? ['Pat'] : [] });
     }
     if (body.op === 'settings' || body.op === 'savesettings') {
-      if (body.op === 'savesettings') { (body.types || []).forEach(function (x) { DEMO.config.types.forEach(function (t) { if (t.id === x.id) { t.minutes = parseInt(x.minutes, 10) || t.minutes; if (x.perGuest !== '' && x.perGuest != null) t.perGuest = parseInt(x.perGuest, 10) || 0; } }); }); DEMO.noVisitZips = body.noVisitZips; DEMO.noVisitBeyondMin = parseInt(body.noVisitBeyondMin, 10) || 0; }
-      return res({ ok: true, version: 'demo', types: DEMO.config.types.filter(function (t) { return t.mode !== 'info'; }).map(function (t) { return { id: t.id, name: t.name, mode: t.mode, minutes: t.minutes, perGuest: t.perGuest || 0, askGuests: !!t.askGuests, active: true }; }), noVisitZips: DEMO.noVisitZips || '', noVisitBeyondMin: DEMO.noVisitBeyondMin || 0 });
+      if (body.op === 'savesettings') { (body.types || []).forEach(function (x) { DEMO.config.types.forEach(function (t) { if (t.id === x.id) { t.minutes = parseInt(x.minutes, 10) || t.minutes; if (x.perGuest !== '' && x.perGuest != null) t.perGuest = parseInt(x.perGuest, 10) || 0; } }); }); DEMO.noVisitZips = body.noVisitZips; DEMO.noVisitBeyondMin = parseInt(body.noVisitBeyondMin, 10) || 0; DEMO.corridorMin = parseInt(body.corridorMin, 10) || 0; }
+      return res({ ok: true, version: 'demo', types: DEMO.config.types.filter(function (t) { return t.mode !== 'info'; }).map(function (t) { return { id: t.id, name: t.name, mode: t.mode, minutes: t.minutes, perGuest: t.perGuest || 0, askGuests: !!t.askGuests, active: true }; }), noVisitZips: DEMO.noVisitZips || '', noVisitBeyondMin: DEMO.noVisitBeyondMin || 0, corridorMin: DEMO.corridorMin == null ? 15 : DEMO.corridorMin });
     }
-    if (/^(agenda|admincancel|adminmove|approve|plans|saveplan|savetemplate|saveevent|applyweek|clearweek|closerequest|results|outcome)$/.test(body.op)) return res(demoAdmin(body));
+    if (/^(agenda|admincancel|adminmove|approve|plans|saveplan|savetemplate|saveevent|forgetvenue|applyweek|clearweek|closerequest|results|outcome)$/.test(body.op)) return res(demoAdmin(body));
     res({ ok: false, error: 'demo' });
   }, 400); });
   return fetch(BRIDGE, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' } }).then(function (r) { return r.json(); });
@@ -122,15 +122,16 @@ function demoAdmin(body) {
   var X = DEMOX;
   function mondayOf(ds) { var p = ds.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2]); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function shape(o) { var secs = o.mode === 'closed' || o.mode === 'event' ? [] : (o.sections && o.sections.length ? o.sections : [{ start: o.start || '9:00', end: o.end || '18:00', mode: o.mode, offer: o.offer || [] }]); var modes = {}; secs.forEach(function (x) { modes[x.mode] = 1; });
-    return { mode: o.mode === 'event' || o.mode === 'closed' ? o.mode : (modes.route && modes.desk ? 'mixed' : secs[0].mode), start: secs.length ? secs[0].start : (o.start || '9:00'), end: secs.length ? secs[secs.length - 1].end : (o.end || '18:00'), sections: secs, zone: o.zone || '', offer: secs.length === 1 ? secs[0].offer : [] }; }
+    return { mode: o.mode === 'event' || o.mode === 'closed' ? o.mode : (modes.route && modes.desk ? 'mixed' : secs[0].mode), start: secs.length ? secs[0].start : (o.start || '9:00'), end: secs.length ? secs[secs.length - 1].end : (o.end || '18:00'), sections: secs, zone: (o.zones || []).join(', '), zones: o.zones || [], offer: secs.length === 1 ? secs[0].offer : [] }; }
   function plans() {
     var days = [];
     for (var i = 0; i < 42; i++) { var ds = addDays(i), p = ds.split('-'), dow = new Date(+p[0], +p[1] - 1, +p[2]).getDay(), o = X.plans[ds] || { mode: 'closed' }, d = shape(o);
       d.date = ds; d.label = pretty(ds); d.dow = dow; d.note = o.note || ''; d.venue = o.venue || '';
-      if (o.mode === 'event') d.event = o.event || { venue: o.venue || '', address: '1 Stoneridge Mall Rd, Pleasanton, CA 94588', findMe: '', slotMin: 45, breakStart: '', breakMin: 0, blackouts: [], eventId: 'stoneridge-demo', link: 'https://cutcocarlo.github.io/booking/?ev=stoneridge-demo' }; d.custom = !!X.plans[ds]; d.booked = X.bookings.filter(function (b) { return b.date === ds; }).length; d.monday = mondayOf(ds); d.standard = shape(X.week[dow]);
+      if (o.mode === 'event') d.event = o.event || { venue: o.venue || '', address: '1 Stoneridge Mall Rd, Pleasanton, CA 94588', findMe: 'In front of the MAC store', slotMin: 45, sections: [{ start: '11:00', end: '14:00', slotMin: 45 }, { start: '14:00', end: '17:00', slotMin: 90 }, { start: '17:00', end: '19:00', slotMin: 45 }], eventId: 'stoneridge-demo', link: 'https://cutcocarlo.github.io/booking/?ev=stoneridge-demo' }; d.custom = !!X.plans[ds]; d.booked = X.bookings.filter(function (b) { return b.date === ds; }).length; d.monday = mondayOf(ds); d.standard = shape(X.week[dow]);
       days.push(d); }
-    return { ok: true, days: days, week: X.week.map(function (w) { var x = shape(w); x.dow = w.dow; x.name = w.name; return x; }), zones: ['Santa Cruz County', 'South Bay', 'Peninsula', 'Tri-Valley', 'East Bay', 'Monterey'], earliest: '9:00', doneBy: '18:00', zoomOn: true, autoWeek: false, weeksAhead: 6 };
+    return { ok: true, days: days, week: X.week.map(function (w) { var x = shape(w); x.dow = w.dow; x.name = w.name; return x; }), venues: X.venues, corridorMin: DEMO.corridorMin == null ? 15 : DEMO.corridorMin, zones: ['Santa Cruz County', 'South Bay', 'Peninsula', 'Tri-Valley', 'East Bay', 'Monterey'], earliest: '9:00', doneBy: '18:00', zoomOn: true, autoWeek: false, weeksAhead: 6 };
   }
+  if (!X.venues) X.venues = [{ name: 'Kitchen Experts', address: '335 N Santa Cruz Ave, Los Gatos, CA 95030', findMe: 'Inside the showroom' }, { name: 'Oakridge Mall', address: '925 Blossom Hill Rd #1190, San Jose, CA 95123', findMe: 'Near Build-A-Bear' }, { name: 'Stoneridge Mall', address: '1 Stoneridge Mall Rd, Pleasanton, CA 94588', findMe: 'In front of the MAC store' }];
   if (!X.plans[addDays(10)]) X.plans[addDays(10)] = { mode: 'event', start: '11:00', end: '19:00', venue: 'Stoneridge Mall', offer: [] };
   if (!X.callbacks) X.callbacks = [{ id: 'rq-1', created: addDays(-1), name: 'Nora Nofit', phone: '5557771212', email: 'nora@example.com', zip: '94526', wanted: 'Service and Sales Event Near You', when: 'Saturday mornings', commandCenter: '', text: 'Hi Nora, it\'s Carlo with Cutco. You asked about a time on my booking page. What day works for you?' }];
   if (!X.results) X.results = [['bk-r1', 0, 540, 'Ann Able', '', ''], ['bk-r2', 0, 585, 'Bob Baker', '', ''], ['bk-r3', -1, 660, 'Cy Cole', 'Showed', 420], ['bk-r4', -1, 705, 'Dee Dunn', 'No-show', ''], ['bk-r5', -1, 750, 'Eve Evans', 'Showed', '']].map(function (r) { return { id: r[0], date: addDays(r[1]), dayLabel: pretty(addDays(r[1])), start: r[2], clock: hm12(r[2]), type: 'Service and Sales Event Near You', name: r[3], phone: '5552014477', venue: 'Stoneridge Mall', outcome: r[4], sold: r[5] }; });
@@ -144,9 +145,12 @@ function demoAdmin(body) {
   if (body.op === 'approve') { var r = X.requests.filter(function (x) { return x.id === body.bookingId; })[0]; X.requests = X.requests.filter(function (x) { return x !== r; }); if (body.decline) return { ok: true, declined: true };
     var c = r.choices[body.choice || 0]; r.status = 'Confirmed'; r.date = c.date; r.dayLabel = pretty(c.date); r.start = c.s; r.end = c.s + 90; r.clock = r.time = hm12(c.s); X.bookings.push(r); return { ok: true, confirmed: true, when: c.label }; }
   if (body.op === 'saveevent') { if (!body.venue && !body.address) return { ok: false, error: 'give the event a venue name or an address' }; var eid = (body.eventId || (body.venue || 'event').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-demo');
-    X.plans[body.date] = { mode: 'event', start: body.start, end: body.end, venue: body.venue, note: body.note, event: { venue: body.venue || '', address: body.address || '', findMe: body.findMe || '', slotMin: parseInt(body.slotMin, 10) || 45, breakStart: body.breakMin > 0 ? body.breakStart : '', breakMin: parseInt(body.breakMin, 10) || 0, blackouts: body.blackouts || [], eventId: eid, link: 'https://cutcocarlo.github.io/booking/?ev=' + eid } };
+    var dsec = (body.sections && body.sections.length ? body.sections : [{ start: body.start, end: body.end, slotMin: body.slotMin }]).map(function (x) { return { start: x.start, end: x.end, slotMin: parseInt(x.slotMin, 10) || 45 }; });
+    if (!X.venues.some(function (v) { return v.name === body.venue && v.address === body.address; })) { X.venues.push({ name: body.venue || '', address: body.address || '', findMe: body.findMe || '' }); X.venues.sort(function (a, b) { return a.name < b.name ? -1 : 1; }); }
+    X.plans[body.date] = { mode: 'event', start: dsec[0].start, end: dsec[dsec.length - 1].end, venue: body.venue, note: body.note, event: { venue: body.venue || '', address: body.address || '', findMe: body.findMe || '', slotMin: dsec[0].slotMin, sections: dsec, eventId: eid, link: 'https://cutcocarlo.github.io/booking/?ev=' + eid } };
     var pe = plans(); pe.eventId = eid; pe.link = 'https://cutcocarlo.github.io/booking/?ev=' + eid; pe.warn = ''; return pe; }
-  if (body.op === 'saveplan') { if (X.plans[body.date] && X.plans[body.date].mode === 'event' && !body.force) return { ok: false, error: 'That is an event day. Open it in the planner to edit or remove the event.' }; if (body.mode === 'default') delete X.plans[body.date]; else X.plans[body.date] = { mode: body.mode === 'closed' ? 'closed' : 'open', sections: body.sections, zone: body.zone, note: body.note }; return plans(); }
+  if (body.op === 'forgetvenue') { X.venues = X.venues.filter(function (v) { return !(v.name === body.name && v.address === body.address); }); return { ok: true, venues: X.venues, removed: 1 }; }
+  if (body.op === 'saveplan') { if (X.plans[body.date] && X.plans[body.date].mode === 'event' && !body.force) return { ok: false, error: 'That is an event day. Open it in the planner to edit or remove the event.' }; if (body.mode === 'default') delete X.plans[body.date]; else X.plans[body.date] = { mode: body.mode === 'closed' ? 'closed' : 'open', sections: body.sections, zones: body.zones || [], note: body.note }; return plans(); }
   if (body.op === 'savetemplate') { var w = X.week[body.dow]; w.mode = body.mode === 'closed' ? 'closed' : 'open'; w.sections = body.sections; return plans(); }
   if (body.op === 'applyweek' || body.op === 'clearweek') { var n = 0; for (var q = 0; q < 7; q++) { var p0 = body.monday.split('-'), dd = new Date(+p0[0], +p0[1] - 1, +p0[2] + q), ds2 = dd.getFullYear() + '-' + String(dd.getMonth() + 1).padStart(2, '0') + '-' + String(dd.getDate()).padStart(2, '0'), std = X.week[dd.getDay()];
       if (ds2 < addDays(0)) continue;
@@ -239,6 +243,7 @@ function settingsScreen(saved) {
       '<p class="muted">Customers in these zip codes are offered a phone call or Zoom only, never a home or office visit. Events still show if one is near them.</p>' +
       '<label for="nvz">Zip codes (commas between them; 945* blocks every zip starting 945; 94501-94599 blocks a range)</label><textarea id="nvz" rows="3">' + esc(c.noVisitZips || '') + '</textarea>' +
       '<label for="nvb">Also block any zip more than this many minutes of driving from home (0 = off)</label><input id="nvb" inputmode="numeric" value="' + esc(c.noVisitBeyondMin || 0) + '">' +
+      '<label for="cor">On a field day limited to an area, also let customers book who are on the way there: up to this many minutes off your route (0 = the area only)</label><input id="cor" inputmode="numeric" value="' + esc(c.corridorMin == null ? 15 : c.corridorMin) + '">' +
       (c.textTemplate != null ? '<h1 style="margin-top:28px;font-size:24px">Reminder text</h1><p class="muted">What the Text button on My schedule writes for you. You can use {{name}}, {{type}}, {{day}}, {{clock}}, {{where}}.</p><label for="txt">Text message</label><textarea id="txt" rows="4">' + esc(c.textTemplate) + '</textarea>' +
         '<h1 style="margin-top:28px;font-size:24px">Booking notices</h1><label for="nem">Email that gets a notice for every booking, cancel and request</label><input id="nem" type="email" inputmode="email" value="' + esc(c.notifyEmail || '') + '">' +
         (c.emailsLeftToday != null ? '<p class="muted small" style="margin-top:8px">Emails the engine can still send today: ' + esc(c.emailsLeftToday) + ' (Gmail allows about 100 a day).</p>' : '') : '') +
@@ -254,7 +259,7 @@ function settingsScreen(saved) {
       });
       if (bad) { errEl.textContent = bad; errEl.hidden = false; return; }
       var btn = document.getElementById('saveSet'); btn.disabled = true; btn.textContent = 'Saving';
-      var payload = { op: 'savesettings', types: types, noVisitZips: document.getElementById('nvz').value.trim(), noVisitBeyondMin: document.getElementById('nvb').value.trim() || '0' };
+      var payload = { op: 'savesettings', types: types, noVisitZips: document.getElementById('nvz').value.trim(), noVisitBeyondMin: document.getElementById('nvb').value.trim() || '0', corridorMin: document.getElementById('cor').value.trim() || '0' };
       if (document.getElementById('txt')) { payload.textTemplate = document.getElementById('txt').value.trim(); payload.notifyEmail = document.getElementById('nem').value.trim(); }
       post(payload).then(function (r) {
         if (!r.ok) { btn.disabled = false; btn.textContent = 'Save settings'; errEl.textContent = r.error || 'Could not save.'; errEl.hidden = false; return; }
@@ -467,6 +472,13 @@ function dayLine(d) {
   if (secs.length === 1) return secHours(secs[0]) + ' · ' + offerText(secs[0].mode, secs[0].offer);
   return secs.map(function (x) { return secHours(x) + ' ' + kindName(x.mode) + ': ' + offerText(x.mode, x.offer); }).join(' · ');
 }
+/* what a field day's areas mean right now */
+function zoneList(d) { return d.zones && d.zones.length ? d.zones : (d.zone ? String(d.zone).split(',').map(function (x) { return x.trim(); }).filter(String) : []); }
+function zoneText(d) {
+  var z = zoneList(d); if (!z.length || d.mode === 'event') return '';
+  if (d.lockedZones && d.lockedZones.length) return ' · now ' + d.lockedZones.join(' or ') + ' only';
+  return z.length > 1 ? ' · ' + z.join(' or ') + ', first booking decides' : ' · ' + z[0] + ' only';
+}
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function plannerScreen(msg, fresh) {
   function draw(p) {
@@ -485,7 +497,7 @@ function plannerScreen(msg, fresh) {
       list.forEach(function (d) {
         var unopened = !p.autoWeek && !d.custom;
         html += '<button class="item" data-day="' + d._i + '"><div class="t"><span>' + esc(d.label) + '</span><span class="pill ' + esc(d.mode) + '">' + esc(d.mode === 'event' ? 'Event' : MODE_NAME[d.mode] || d.mode) + '</span></div>' +
-          '<div class="d">' + esc(unopened ? 'Not opened' : ((d.mode === 'event' ? t12(d.start) + ' to ' + t12(d.end) + ' · ' + (d.venue || 'Event') : dayLine(d)) + (d.zone ? ' · ' + d.zone + ' only' : '') + (p.autoWeek && d.custom && d.mode !== 'event' ? ' · set by you' : ''))) + (d.booked ? ' · ' + d.booked + ' booked' : '') + '</div></button>';
+          '<div class="d">' + esc(unopened ? 'Not opened' : ((d.mode === 'event' ? t12(d.start) + ' to ' + t12(d.end) + ' · ' + (d.venue || 'Event') : dayLine(d)) + zoneText(d) + (p.autoWeek && d.custom && d.mode !== 'event' ? ' · set by you' : ''))) + (d.booked ? ' · ' + d.booked + ' booked' : '') + '</div></button>';
       });
       html += '</div>';
     });
@@ -521,11 +533,13 @@ function planEditor(d, isWeekday) {
   EDD = null;
   var secs = d.sections && d.sections.length ? d.sections : [{ start: PL.earliest, end: PL.doneBy, mode: 'route', offer: [] }];
   EDS = secs.map(secState);
+  var zsel = zoneList(d);
   return '<label for="peMode">This day is</label><select id="peMode"><option value="open">Open: customers can book the sections below</option><option value="closed">Closed: nothing can be booked</option></select>' +
     '<div id="peOpen"><div id="peSecs"></div>' +
     '<div class="acts" style="margin-top:10px"><button class="sbtn go" id="peAddSec" type="button">Add another section</button></div>' +
     (PL.zoomOn ? '' : '<p class="muted small" style="margin-top:8px">Zoom is switched off as an appointment type right now, so ticking it has no effect yet.</p>') +
-    (isWeekday ? '' : '<div id="peZoneRow"><label for="peZone">Field visits only for customers in one area (optional)</label><select id="peZone"><option value="">Any area</option>' + PL.zones.map(function (z) { return '<option' + (d.zone === z ? ' selected' : '') + '>' + esc(z) + '</option>'; }).join('') + '</select></div>') +
+    (isWeekday ? '' : '<div id="peZoneRow"><label style="margin-top:16px">Field visits only for customers in these areas (optional)</label><div id="peZones">' + PL.zones.map(function (z) { return '<label class="check"><input type="checkbox" data-zone="' + esc(z) + '"' + (zsel.indexOf(z) >= 0 ? ' checked' : '') + '> ' + esc(z) + '</label>'; }).join('') + '</div>' +
+      '<p class="muted small" style="margin-top:6px">None ticked means any area. Tick two or more and the first customer to book decides: the day then stays in their area. Customers on the way to an area count too' + (PL.corridorMin ? ', up to ' + esc(PL.corridorMin) + ' minutes off your route' : ' once you turn that on') + ' (change it in Settings).</p></div>') +
     '</div>' + (isWeekday ? '' : '<label for="peNote">Note to yourself (optional)</label><input id="peNote" value="' + esc(d.note || '') + '">');
 }
 function syncSections() {
@@ -584,7 +598,7 @@ function readEditor() {
   var secs = EDS.map(function (x) { var offer = []; if (x.mode === 'route' && x.visits) offer.push('visits'); if (x.mode === 'desk' && x.zoom) offer.push('zoom'); if (x.calls) offer.push('calls'); return { start: x.start, end: x.end, mode: x.mode, offer: offer }; })
     .sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
   var out = { mode: mode, sections: mode === 'closed' ? [] : secs };
-  var z = document.getElementById('peZone'); if (z) out.zone = secs.some(function (x) { return x.mode === 'route'; }) ? z.value : '';
+  var zr = document.getElementById('peZones'); if (zr) out.zones = secs.some(function (x) { return x.mode === 'route'; }) ? Array.prototype.map.call(zr.querySelectorAll('input:checked'), function (c) { return c.getAttribute('data-zone'); }) : [];
   var n = document.getElementById('peNote'); if (n) out.note = n.value.trim();
   if (mode !== 'closed') secs.forEach(function (x, i) {
     if (!x.start || !x.end || x.end <= x.start) out.error = 'Each section needs an Until time after its From time.';
@@ -602,9 +616,9 @@ function dayScreen(d, opts) {
   /* an unopened day starts from what your standard week says for that weekday */
   var seed = unopened && d.standard && d.standard.sections && d.standard.sections.length ? { mode: 'open', sections: d.standard.sections, zone: '', note: '' } : unopened ? { mode: 'open', sections: [{ start: PL.earliest, end: PL.doneBy, mode: 'route', offer: [] }], zone: '', note: '' } : d;
   if (conv) seed = { mode: 'open', sections: [{ start: opts.start || d.start || PL.earliest, end: opts.end || d.end || PL.doneBy, mode: opts.kind, offer: [] }], zone: '', note: d.note || '' };
-  if (opts.closed) seed = { mode: 'closed', sections: seed.sections, zone: seed.zone, note: seed.note };
-  else if (opts.kind && !conv && seed.mode === 'closed') seed = { mode: 'open', sections: seed.sections, zone: seed.zone, note: seed.note };
-  show('<h1>' + esc(d.label) + '</h1><p class="muted">' + (conv ? 'This is a Service Event day right now. Saving below turns it into a regular day and removes the event.' : unopened ? 'Not opened: customers cannot book this day. Set it below and save to open it.' : d.custom ? (PL.autoWeek ? 'You set this day by hand.' : 'Open. Customers can book it as set below.') : 'Following your standard ' + esc(d.label.split(' ')[0]) + '.') + (d.booked ? ' ' + d.booked + ' already booked; changing the day does not move or cancel them.' : '') + '</p>' + planEditor(seed, false) +
+  if (opts.closed) seed = { mode: 'closed', sections: seed.sections, zone: seed.zone, zones: seed.zones, note: seed.note };
+  else if (opts.kind && !conv && seed.mode === 'closed') seed = { mode: 'open', sections: seed.sections, zone: seed.zone, zones: seed.zones, note: seed.note };
+  show('<h1>' + esc(d.label) + '</h1><p class="muted">' + (conv ? 'This is a Service Event day right now. Saving below turns it into a regular day and removes the event.' : unopened ? 'Not opened: customers cannot book this day. Set it below and save to open it.' : d.custom ? (PL.autoWeek ? 'You set this day by hand.' : 'Open. Customers can book it as set below.') : 'Following your standard ' + esc(d.label.split(' ')[0]) + '.') + (d.booked ? ' ' + d.booked + ' already booked; changing the day does not move or cancel them.' : '') + (d.lockedZones && d.lockedZones.length ? ' The first visit booked settled this day on ' + esc(d.lockedZones.join(' or ')) + '.' : '') + '</p>' + planEditor(seed, false) +
     '<div class="row"><button class="btn" id="dySave">' + (conv ? 'Save as a regular day' : unopened ? 'Open this day' : 'Save this day') + '</button>' + (d.custom && !conv ? '<button class="btn ghost" id="dyReset">' + (PL.autoWeek ? 'Back to my standard week' : 'Close this day') + '</button>' : '') + '<button class="btn quiet" id="dyBack">Cancel</button></div><p class="err" id="dyErr" hidden></p>' +
     '<p class="muted small" style="margin-top:18px">Running a Service Event at a venue this day? Choose Service Event under "Where I am".</p>');
   /* back from the event form without saving: put the sections back as they were, with the chosen place */
@@ -626,16 +640,22 @@ function dayScreen(d, opts) {
   });
   var rs = document.getElementById('dyReset'); if (rs) rs.addEventListener('click', function () { send({ mode: 'default' }, PL.autoWeek ? d.label + ' is back to your standard week.' : d.label + ' is closed again.'); });
 }
-/* ── Events: a venue day with fixed appointment slots ── */
-var EVB = [];
-function drawBlackouts() {
-  var box = document.getElementById('evBlk'); if (!box) return;
-  box.innerHTML = EVB.map(function (b, i) {
-    return '<div style="display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-top:8px"><div><label for="evBs' + i + '">No appointments from</label><input id="evBs' + i + '" type="time" step="900" value="' + esc(b.start) + '"></div><div><label for="evBe' + i + '">Until</label><input id="evBe' + i + '" type="time" step="900" value="' + esc(b.end) + '"></div><button class="sbtn warn" type="button" data-bx="' + i + '" style="margin-bottom:2px">Remove</button></div>';
+/* ── Events: a venue day in sections, each with its own appointment length ── */
+var EVS = [];
+function evMin(t) { var m = /^(\d{1,2}):(\d{2})$/.exec(t || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; }
+function evFits(x) { var a = evMin(x.start), b = evMin(x.end), n = parseInt(x.slotMin, 10); if (a == null || b == null || b <= a || !(n >= 10)) return ''; var k = Math.floor((b - a) / n); return k < 1 ? 'Too short for one appointment' : 'Room for ' + k + (k === 1 ? ' appointment' : ' appointments'); }
+function syncEvSecs() { EVS.forEach(function (x, i) { var a = document.getElementById('evS' + i), z = document.getElementById('evE' + i), n = document.getElementById('evN' + i); if (a) x.start = a.value; if (z) x.end = z.value; if (n) x.slotMin = n.value.trim(); }); }
+function drawEvSecs() {
+  var box = document.getElementById('evSecs'); if (!box) return;
+  box.innerHTML = EVS.map(function (x, i) {
+    return '<div class="sec"><div class="sech"><span>' + (EVS.length > 1 ? 'Section ' + (i + 1) : 'Hours and appointment length') + '</span>' + (EVS.length > 1 ? '<button class="sbtn warn" type="button" data-ex="' + i + '">Remove</button>' : '') + '</div>' +
+      '<div class="two"><div><label for="evS' + i + '">From</label><input id="evS' + i + '" type="time" step="900" value="' + esc(x.start) + '"></div><div><label for="evE' + i + '">Until</label><input id="evE' + i + '" type="time" step="900" value="' + esc(x.end) + '"></div></div>' +
+      '<label for="evN' + i + '">Minutes per appointment</label><input id="evN' + i + '" inputmode="numeric" value="' + esc(x.slotMin) + '">' +
+      '<p class="muted small" id="evF' + i + '" style="margin:6px 0 0">' + esc(evFits(x)) + '</p></div>';
   }).join('');
-  Array.prototype.forEach.call(box.querySelectorAll('[data-bx]'), function (b) { b.addEventListener('click', function () { syncBlackouts(); EVB.splice(+b.getAttribute('data-bx'), 1); drawBlackouts(); }); });
+  Array.prototype.forEach.call(box.querySelectorAll('[data-ex]'), function (b) { b.addEventListener('click', function () { syncEvSecs(); EVS.splice(+b.getAttribute('data-ex'), 1); drawEvSecs(); }); });
+  Array.prototype.forEach.call(box.querySelectorAll('input'), function (inp) { var f = function () { syncEvSecs(); EVS.forEach(function (x, i) { var el2 = document.getElementById('evF' + i); if (el2) el2.textContent = evFits(x); }); }; inp.addEventListener('input', f); inp.addEventListener('change', f); });
 }
-function syncBlackouts() { EVB.forEach(function (b, i) { var a = document.getElementById('evBs' + i), z = document.getElementById('evBe' + i); if (a) b.start = a.value; if (z) b.end = z.value; }); }
 function linkBox(link) {
   return link ? '<label for="evLink">Booking link for this event</label><input id="evLink" readonly value="' + esc(link) + '"><div class="acts"><button class="sbtn go" id="evCopy" type="button">Copy link</button>' + (navigator.share ? '<button class="sbtn" id="evShare" type="button">Share</button>' : '') + '</div>' : '';
 }
@@ -654,41 +674,79 @@ function eventScreen(d, seed) {
   /* base: the planner day this form belongs to. With one, the day is fixed and the form opens with the same
      "This day is" and "Where I am" questions as any other day, so an event can be made, changed or undone from there. */
   var base = seed.base || (!isNew ? d : null);
-  EVB = (ev.blackouts || []).map(function (b) { return { start: pad5(b.start), end: pad5(b.end) }; });
+  var secSeed = ev.sections && ev.sections.length ? ev.sections : [{ start: seed.start || (d && d.mode === 'event' ? d.start : '') || '10:00', end: seed.end || (d && d.mode === 'event' ? d.end : '') || '18:00', slotMin: ev.slotMin || 45 }];
+  EVS = secSeed.map(function (x) { return { start: pad5(x.start), end: pad5(x.end), slotMin: String(x.slotMin || 45) }; });
+  var vens = PL.venues || [];
+  function venKey(n, a) { return (String(n || '') + '|' + String(a || '')).toLowerCase().replace(/[^a-z0-9|]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+  function venOptions() { var cur = venKey(ev.venue, ev.address); return '<option value="">New location (type it below)</option>' + vens.map(function (v, i) { return '<option value="' + i + '"' + (venKey(v.name, v.address) === cur && cur !== '|' ? ' selected' : '') + '>' + esc(v.name || v.address) + '</option>'; }).join(''); }
   show('<h1>' + (base ? esc(base.label) : 'Add an event') + '</h1>' +
     '<p class="muted">' + (isNew ? 'An event is a day at a venue with back-to-back appointment slots. Customers near it see it under Sharpening, and you get a link that goes straight to it.' : 'Event day.' + (d.booked ? ' ' + d.booked + ' already booked. Their times stay exactly as they are, and no new slot will overlap them.' : '')) + '</p>' +
     (base ? '<label for="evMode">This day is</label><select id="evMode"><option value="open">Open: customers can book the event below</option><option value="closed">Closed: nothing can be booked</option></select>' +
       '<label for="evKind">Where I am</label><select id="evKind"><option value="event">Service Event: customers come to me at a venue</option><option value="route">In the field: I drive to customers</option><option value="desk">Home office: phone and Zoom</option></select>' +
       (isNew ? '<p class="muted small" style="margin-top:8px">A Service Event takes the whole day. It replaces any other sections on this day.</p>' : '')
       : '<label for="evDate">Day</label><input id="evDate" type="date" value="' + esc(date) + '">') +
+    (vens.length ? '<label for="evVen">Location</label><select id="evVen">' + venOptions() + '</select><div class="acts" id="evForgetRow" hidden><button class="sbtn warn" id="evForget" type="button">Forget this saved location</button></div>' : '') +
     '<label for="evVenue">Venue name</label><input id="evVenue" value="' + esc(ev.venue || '') + '" placeholder="Stoneridge Mall">' +
     '<label for="evAddr">Address (street, city, zip)</label><input id="evAddr" value="' + esc(ev.address || '') + '" placeholder="1 Stoneridge Mall Rd, Pleasanton, CA 94588">' +
     '<label for="evFind">Where to find you there (optional)</label><input id="evFind" value="' + esc(ev.findMe || '') + '" placeholder="In front of the MAC store">' +
-    '<div class="two"><div><label for="evStart">First appointment</label><input id="evStart" type="time" step="900" value="' + esc(pad5(seed.start || (d && d.mode === 'event' ? d.start : '') || '10:00')) + '"></div><div><label for="evEnd">Day ends</label><input id="evEnd" type="time" step="900" value="' + esc(pad5(seed.end || (d && d.mode === 'event' ? d.end : '') || '18:00')) + '"></div></div>' +
-    '<label for="evSlot">Minutes per appointment</label><input id="evSlot" inputmode="numeric" value="' + esc(ev.slotMin || 45) + '">' +
-    '<div class="two"><div><label for="evBrk">Your break starts (optional)</label><input id="evBrk" type="time" step="900" value="' + esc(pad5(ev.breakStart || '')) + '"></div><div><label for="evBrkMin">Break minutes</label><input id="evBrkMin" inputmode="numeric" value="' + esc(ev.breakMin || 0) + '"></div></div>' +
-    '<label style="margin-top:16px">Stretches with no appointments (optional)</label><p class="muted small" style="margin:0">For example the mall rush, when you would rather take walk-ups.</p><div id="evBlk"></div>' +
-    '<div class="acts" style="margin-top:8px"><button class="sbtn" id="evAddBlk" type="button">Add a blocked stretch</button></div>' +
+    '<label style="margin-top:16px">Appointment times</label><p class="muted small" style="margin:0">Each section has its own hours and its own appointment length. Leave a gap between two sections for a break or for time you would rather take walk-ups: nothing can be booked in a gap.</p><div id="evSecs"></div>' +
+    '<div class="acts" style="margin-top:10px"><button class="sbtn go" id="evAddSec" type="button">Add another section</button></div>' +
     '<label for="evNote">Note to yourself (optional)</label><input id="evNote" value="' + esc((d && d.mode === 'event' && d.note) || seed.note || '') + '">' +
     '<label for="evId">Link code (optional; days with the same code share one booking link)</label><input id="evId" autocapitalize="none" value="' + esc(ev.eventId || '') + '" placeholder="made from the venue name if left blank">' +
     (isNew ? '' : linkBox(ev.link)) +
     '<div class="row"><button class="btn" id="evSave">' + (isNew ? 'Add this event day' : 'Save event day') + '</button>' + (isNew ? '' : '<button class="btn ghost" id="evMore">Add another day of this event</button>') + '<button class="btn quiet" id="evBack">Cancel</button></div>' +
     (isNew ? '' : '<div class="row"><button class="sbtn warn" id="evRemove" type="button">Remove this event day</button></div>') + '<p class="err" id="evErr" hidden></p>');
-  drawBlackouts(); wireLink(ev.link, ev.venue || 'Cutco event');
+  drawEvSecs(); wireLink(ev.link, ev.venue || 'Cutco event');
   document.getElementById('evBack').addEventListener('click', function () { plannerScreen(); });
-  document.getElementById('evAddBlk').addEventListener('click', function () { syncBlackouts(); EVB.push({ start: '14:00', end: '15:00' }); drawBlackouts(); });
+  document.getElementById('evAddSec').addEventListener('click', function () {
+    syncEvSecs();
+    var last = EVS[EVS.length - 1], a = evMin(last && last.end), z2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    if (a == null) a = 13 * 60;
+    var b = Math.min(a + 180, 23 * 60);
+    EVS.push({ start: z2(Math.floor(a / 60)) + ':' + z2(a % 60), end: z2(Math.floor(b / 60)) + ':' + z2(b % 60), slotMin: last ? last.slotMin : '45' });
+    drawEvSecs();
+    var el2 = document.getElementById('evS' + (EVS.length - 1)); if (el2 && el2.scrollIntoView) el2.scrollIntoView({ block: 'center' });
+  });
+  /* saved locations: pick one and the name, address and where-to-find-you fill themselves in */
+  var venSel = document.getElementById('evVen');
+  function venSync() { var fr = document.getElementById('evForgetRow'); if (fr) fr.hidden = !venSel || venSel.value === ''; }
+  if (venSel) {
+    venSync();
+    venSel.addEventListener('change', function () {
+      var pick = venSel.value === '' ? null : vens[+venSel.value];
+      if (pick) { document.getElementById('evVenue').value = pick.name || ''; document.getElementById('evAddr').value = pick.address || ''; document.getElementById('evFind').value = pick.findMe || ''; }
+      else if (isNew) { document.getElementById('evVenue').value = ''; document.getElementById('evAddr').value = ''; document.getElementById('evFind').value = ''; }
+      venSync();
+    });
+    document.getElementById('evForget').addEventListener('click', function () {
+      var pick = vens[+venSel.value]; if (!pick) return;
+      var fb = document.getElementById('evForget'); fb.disabled = true; fb.textContent = 'Working';
+      post({ op: 'forgetvenue', name: pick.name, address: pick.address }).then(function (r) {
+        fb.disabled = false; fb.textContent = 'Forget this saved location';
+        if (!r.ok) return err(r.error || 'Could not remove that location.');
+        vens = PL.venues = r.venues || []; ev = { venue: '', address: '' }; venSel.innerHTML = venOptions(); venSel.value = ''; venSync(); if (isNew) { document.getElementById('evVenue').value = ''; document.getElementById('evAddr').value = ''; document.getElementById('evFind').value = ''; }
+      }).catch(function () { fb.disabled = false; fb.textContent = 'Forget this saved location'; err('Could not reach the engine.'); });
+    });
+  }
   function read() {
-    syncBlackouts();
+    syncEvSecs();
     var v = function (id) { var e2 = document.getElementById(id); return e2 ? e2.value.trim() : ''; };
-    return { op: 'saveevent', date: base ? base.date : v('evDate'), venue: v('evVenue'), address: v('evAddr'), findMe: v('evFind'), start: v('evStart'), end: v('evEnd'), slotMin: v('evSlot'),
-      breakStart: v('evBrk'), breakMin: v('evBrk') ? (v('evBrkMin') || '0') : '0', blackouts: EVB.map(function (b) { return { start: b.start, end: b.end }; }), note: v('evNote'), eventId: v('evId') };
+    var secs = EVS.map(function (x) { return { start: x.start, end: x.end, slotMin: x.slotMin }; }).sort(function (a, b) { return a.start < b.start ? -1 : a.start > b.start ? 1 : 0; });
+    return { op: 'saveevent', date: base ? base.date : v('evDate'), venue: v('evVenue'), address: v('evAddr'), findMe: v('evFind'), sections: secs,
+      start: secs.length ? secs[0].start : '', end: secs.length ? secs[secs.length - 1].end : '', slotMin: secs.length ? secs[0].slotMin : '45', note: v('evNote'), eventId: v('evId') };
   }
   var errEl = document.getElementById('evErr'); function err(m) { errEl.textContent = m; errEl.hidden = false; }
   document.getElementById('evSave').addEventListener('click', function () {
     var b = read();
     if (!b.date) return err('Pick the day.');
     if (!b.venue && !b.address) return err('Give the event a venue name or an address.');
-    if (!b.start || !b.end || b.end <= b.start) return err('The day should end after the first appointment.');
+    for (var si = 0; si < b.sections.length; si++) {
+      var x = b.sections[si], n = parseInt(x.slotMin, 10), a = evMin(x.start), z = evMin(x.end);
+      if (a == null || z == null || z <= a) return err('Each section needs an Until time after its From time.');
+      if (!(n >= 10 && n <= 240)) return err('Minutes per appointment should be between 10 and 240.');
+      if (z - a < n) return err('The section from ' + t12(x.start) + ' to ' + t12(x.end) + ' is too short for a ' + n + '-minute appointment.');
+      if (si && x.start < b.sections[si - 1].end) return err('Two of your sections overlap. Change the times so they do not.');
+    }
     var btn = document.getElementById('evSave'); btn.disabled = true; btn.textContent = 'Saving';
     post(b).then(function (r) {
       if (!r.ok) { btn.disabled = false; btn.textContent = isNew ? 'Add this event day' : 'Save event day'; return err(r.error || 'Could not save the event.'); }
@@ -702,7 +760,7 @@ function eventScreen(d, seed) {
 }
 function nextDate(ds) { var p = ds.split('-'), dt = new Date(+p[0], +p[1] - 1, +p[2] + 1); return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0'); }
 function anotherDay(b, eventId) {
-  eventScreen(null, { date: nextDate(b.date), start: b.start, end: b.end, note: '', event: { venue: b.venue, address: b.address, findMe: b.findMe, slotMin: b.slotMin, breakStart: b.breakStart, breakMin: b.breakMin, blackouts: b.blackouts, eventId: eventId || b.eventId } });
+  eventScreen(null, { date: nextDate(b.date), start: b.start, end: b.end, note: '', event: { venue: b.venue, address: b.address, findMe: b.findMe, slotMin: b.slotMin, sections: b.sections, eventId: eventId || b.eventId } });
 }
 function eventSavedScreen(r, b) {
   var day = (r.days || []).filter(function (x) { return x.date === b.date; })[0];
