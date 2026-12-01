@@ -60,6 +60,11 @@
   .item.hot { border-color: var(--warn); background: var(--steel-wash); }
   .pill { display: inline-block; font-family: var(--body); font-size: 12.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: var(--steel-wash); color: var(--steel); white-space: nowrap; }
   .pill.route, .pill.mixed { background: #F6E9DC; color: #8A4B12; }
+  .zmap { display: block; width: 100%; max-width: 380px; margin: 10px auto 4px; border: 1.5px solid var(--mist); border-radius: var(--r); background: var(--steel-wash); touch-action: manipulation; }
+  .zmap .land { fill: var(--paper); stroke: var(--mist); stroke-width: 1; } .zmap .water { fill: var(--steel-wash); stroke: var(--mist); stroke-width: 1; }
+  .zmap .zchip { cursor: pointer; } .zmap .zchip rect { fill: var(--paper); stroke: var(--steel); stroke-width: 1.3; } .zmap .zchip text { fill: var(--ink); font: 700 10.5px var(--body); pointer-events: none; }
+  .zmap .zchip.on rect { fill: var(--walnut); stroke: var(--walnut); } .zmap .zchip.on text { fill: var(--on-walnut); }
+  .zmap .zdot { fill: var(--steel); } .zmap .zline { stroke: var(--steel); stroke-width: 1; opacity: .6; } .zmap .zhome { fill: var(--ok); } .zmap .zhomet { fill: var(--ok); font: 700 9.5px var(--body); }
   .sec { border: 1.5px solid var(--mist); border-radius: var(--r); padding: 12px 14px; margin-top: 10px; }
   .sec .sech { display: flex; justify-content: space-between; align-items: center; font-weight: 700; } .pill.closed { background: var(--mist); color: var(--ink-2); } .pill.event { background: #E3F1E6; color: var(--ok); }
   @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pill.route { background: #3A2A1A; color: #E0A463; } :root:not([data-theme="light"]) .pill.event { background: #1E3324; } }
@@ -102,7 +107,7 @@ function post(body) {
       if (body.op === 'savesettings') { (body.types || []).forEach(function (x) { DEMO.config.types.forEach(function (t) { if (t.id === x.id) { t.minutes = parseInt(x.minutes, 10) || t.minutes; if (x.perGuest !== '' && x.perGuest != null) t.perGuest = parseInt(x.perGuest, 10) || 0; } }); }); DEMO.noVisitZips = body.noVisitZips; DEMO.noVisitBeyondMin = parseInt(body.noVisitBeyondMin, 10) || 0; DEMO.corridorMin = parseInt(body.corridorMin, 10) || 0; }
       return res({ ok: true, version: 'demo', types: DEMO.config.types.filter(function (t) { return t.mode !== 'info'; }).map(function (t) { return { id: t.id, name: t.name, mode: t.mode, minutes: t.minutes, perGuest: t.perGuest || 0, askGuests: !!t.askGuests, active: true }; }), noVisitZips: DEMO.noVisitZips || '', noVisitBeyondMin: DEMO.noVisitBeyondMin || 0, corridorMin: DEMO.corridorMin == null ? 15 : DEMO.corridorMin });
     }
-    if (/^(agenda|admincancel|adminmove|approve|plans|saveplan|savetemplate|saveevent|forgetvenue|calkeep|applyweek|clearweek|closerequest|results|outcome)$/.test(body.op)) return res(demoAdmin(body));
+    if (/^(agenda|admincancel|adminmove|approve|plans|saveplan|savetemplate|saveevent|forgetvenue|calkeep|savezone|deletezone|checkzip|applyweek|clearweek|closerequest|results|outcome)$/.test(body.op)) return res(demoAdmin(body));
     res({ ok: false, error: 'demo' });
   }, 400); });
   return fetch(BRIDGE, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' } }).then(function (r) { return r.json(); });
@@ -130,7 +135,7 @@ function demoAdmin(body) {
       d.date = ds; d.label = pretty(ds); d.dow = dow; d.note = o.note || ''; d.venue = o.venue || '';
       if (o.mode === 'event') d.event = o.event || { venue: o.venue || '', address: '1 Stoneridge Mall Rd, Pleasanton, CA 94588', findMe: 'In front of the MAC store', slotMin: 45, sections: [{ start: '11:00', end: '14:00', slotMin: 45 }, { start: '14:00', end: '17:00', slotMin: 90 }, { start: '17:00', end: '19:00', slotMin: 45 }], eventId: 'stoneridge-demo', link: 'https://cutcocarlo.github.io/booking/?ev=stoneridge-demo' }; d.custom = !!X.plans[ds]; d.booked = X.bookings.filter(function (b) { return b.date === ds; }).length; d.monday = mondayOf(ds); d.standard = shape(X.week[dow]);
       days.push(d); }
-    return { ok: true, days: days, week: X.week.map(function (w) { var x = shape(w); x.dow = w.dow; x.name = w.name; return x; }), venues: X.venues, corridorMin: DEMO.corridorMin == null ? 15 : DEMO.corridorMin, zones: ['Santa Cruz County', 'South Bay', 'Peninsula', 'Tri-Valley', 'East Bay', 'Monterey'], earliest: '9:00', doneBy: '18:00', zoomOn: true, autoWeek: false, weeksAhead: 6 };
+    return { ok: true, days: days, week: X.week.map(function (w) { var x = shape(w); x.dow = w.dow; x.name = w.name; return x; }), zoneInfo: [['North Bay', 'San Rafael, Novato', 37.97, -122.53], ['San Francisco', 'San Francisco', 37.77, -122.42], ['East Bay', 'Fremont, Hayward, Oakland', 37.55, -121.99], ['Tri-Valley', 'Pleasanton, Livermore, Danville', 37.66, -121.87], ['Peninsula', 'Palo Alto, San Mateo', 37.44, -122.14], ['South Bay', 'San Jose, Los Gatos, Campbell', 37.34, -121.89], ['Santa Cruz side', 'Santa Cruz, Capitola, Scotts Valley', 36.974, -122.03], ['Aptos and Watsonville', 'Watsonville, Aptos, Freedom', 36.91, -121.76], ['South County', 'Gilroy, Morgan Hill, Hollister', 37.005, -121.568], ['Monterey', 'Monterey, Carmel, Salinas', 36.6, -121.89]].map(function (z) { return { name: z[0], cities: z[1], lat: z[2], lng: z[3] }; }), detourCapMin: 20, venues: X.venues, corridorMin: DEMO.corridorMin == null ? 15 : DEMO.corridorMin, zones: ['North Bay', 'San Francisco', 'East Bay', 'Tri-Valley', 'Peninsula', 'South Bay', 'Santa Cruz side', 'Aptos and Watsonville', 'South County', 'Monterey'], earliest: '9:00', doneBy: '18:00', zoomOn: true, autoWeek: false, weeksAhead: 6 };
   }
   if (!X.venues) X.venues = [{ name: 'Kitchen Experts', address: '335 N Santa Cruz Ave, Los Gatos, CA 95030', findMe: 'Inside the showroom' }, { name: 'Oakridge Mall', address: '925 Blossom Hill Rd #1190, San Jose, CA 95123', findMe: 'Near Build-A-Bear' }, { name: 'Stoneridge Mall', address: '1 Stoneridge Mall Rd, Pleasanton, CA 94588', findMe: 'In front of the MAC store' }];
   if (!X.plans[addDays(10)]) X.plans[addDays(10)] = { mode: 'event', start: '11:00', end: '19:00', venue: 'Stoneridge Mall', offer: [] };
@@ -140,6 +145,8 @@ function demoAdmin(body) {
   if (body.op === 'closerequest') { X.callbacks = X.callbacks.filter(function (c) { return c.id !== body.id; }); return { ok: true }; }
   if (body.op === 'results') return { ok: true, today: addDays(0), rows: X.results };
   if (body.op === 'calkeep') return { ok: true };
+  if (body.op === 'savezone' || body.op === 'deletezone') { var pz = plans(); pz.saved = body.newName; return pz; }
+  if (body.op === 'checkzip') return { ok: true, type: 'Demo', customer: { city: 'Demo City', zone: 'South Bay', driveMin: 40 }, far: false, days: [{ date: addDays(3), label: pretty(addDays(3)), hint: '', times: ['around 10:00 AM', 'around 1:30 PM'] }], day: body.date ? { date: body.date, label: pretty(body.date), times: [], reason: 'That day is not opened in the planner.' } : null };
   if (body.op === 'outcome' && body.rows) { body.rows.forEach(function (x) { demoAdmin({ op: 'outcome', bookingId: x.bookingId, outcome: x.outcome, sold: x.sold }); }); return { ok: true, saved: body.rows.length }; }
   if (body.op === 'outcome') { var rr = X.results.filter(function (x) { return x.id === body.bookingId; })[0]; rr.outcome = body.outcome === 'showed' ? 'Showed' : body.outcome === 'noshow' ? 'No-show' : ''; if (body.sold !== undefined) rr.sold = body.sold === '' ? '' : parseFloat(String(body.sold).replace(/[$,]/g, '')); if (body.outcome === 'noshow') rr.sold = ''; return { ok: true, outcome: rr.outcome, sold: rr.sold }; }
   if (body.op === 'admincancel') { X.bookings = X.bookings.filter(function (b) { return b.id !== body.bookingId; }); return { ok: true, emailed: body.sendEmail !== false }; }
@@ -255,6 +262,13 @@ function settingsScreen(saved) {
       '<label for="nvz">Zip codes (commas between them; 945* blocks every zip starting 945; 94501-94599 blocks a range)</label><textarea id="nvz" rows="3">' + esc(c.noVisitZips || '') + '</textarea>' +
       '<label for="nvb">Also block any zip more than this many minutes of driving from home (0 = off)</label><input id="nvb" inputmode="numeric" value="' + esc(c.noVisitBeyondMin || 0) + '">' +
       '<label for="cor">On a field day limited to an area, also let customers book who are on the way there: up to this many minutes off your route (0 = the area only)</label><input id="cor" inputmode="numeric" value="' + esc(c.corridorMin == null ? 15 : c.corridorMin) + '">' +
+      (c.detourCapMin == null ? '' : '<h1 style="margin-top:28px;font-size:24px">How field days are routed</h1><p class="muted">Once a day has its first visit, these decide who else is offered that day.</p>' +
+        '<label for="det">A new stop may add this many minutes of driving to the whole day, at most</label><input id="det" inputmode="numeric" value="' + esc(c.detourCapMin) + '">' +
+        '<label for="idl">Longest wait between stops, in minutes, beyond the tightest fit</label><input id="idl" inputmode="numeric" value="' + esc(c.maxIdleMin) + '">' +
+        '<label for="tot">Most driving in one day, in minutes</label><input id="tot" inputmode="numeric" value="' + esc(c.totalDriveCapMin) + '">' +
+        '<h1 style="margin-top:28px;font-size:24px">Your own calendar</h1><p class="muted">Entries on your Family calendar are always locked. Other entries are locked unless the title carries one of the words below.</p>' +
+        '<label for="flx">Words that make an entry movable (customers can book over it, and the notice tells you which one)</label><input id="flx" autocapitalize="none" value="' + esc(c.flexWords || '') + '">' +
+        '<label for="naa">During a locked entry with no address, on a field day I am</label><select id="naa"><option value="stay"' + (c.noAddressAt === 'home' ? '' : ' selected') + '>Wherever my last stop was: I take it from there</option><option value="home"' + (c.noAddressAt === 'home' ? ' selected' : '') + '>At home: bring me back for it</option></select>') +
       (c.textTemplate != null ? '<h1 style="margin-top:28px;font-size:24px">Reminder text</h1><p class="muted">What the Text button on My schedule writes for you. You can use {{name}}, {{type}}, {{day}}, {{clock}}, {{where}}.</p><label for="txt">Text message</label><textarea id="txt" rows="4">' + esc(c.textTemplate) + '</textarea>' +
         '<h1 style="margin-top:28px;font-size:24px">Booking notices</h1><label for="nem">Email that gets a notice for every booking, cancel and request</label><input id="nem" type="email" inputmode="email" value="' + esc(c.notifyEmail || '') + '">' +
         (c.emailsLeftToday != null ? '<p class="muted small" style="margin-top:8px">Emails the engine can still send today: ' + esc(c.emailsLeftToday) + ' (Gmail allows about 100 a day).</p>' : '') : '') +
@@ -271,6 +285,7 @@ function settingsScreen(saved) {
       if (bad) { errEl.textContent = bad; errEl.hidden = false; return; }
       var btn = document.getElementById('saveSet'); btn.disabled = true; btn.textContent = 'Saving';
       var payload = { op: 'savesettings', types: types, noVisitZips: document.getElementById('nvz').value.trim(), noVisitBeyondMin: document.getElementById('nvb').value.trim() || '0', corridorMin: document.getElementById('cor').value.trim() || '0' };
+      if (document.getElementById('det')) { payload.detourCapMin = document.getElementById('det').value.trim(); payload.maxIdleMin = document.getElementById('idl').value.trim(); payload.totalDriveCapMin = document.getElementById('tot').value.trim(); payload.flexWords = document.getElementById('flx').value.trim(); payload.noAddressAt = document.getElementById('naa').value; }
       if (document.getElementById('txt')) { payload.textTemplate = document.getElementById('txt').value.trim(); payload.notifyEmail = document.getElementById('nem').value.trim(); }
       post(payload).then(function (r) {
         if (!r.ok) { btn.disabled = false; btn.textContent = 'Save settings'; errEl.textContent = r.error || 'Could not save.'; errEl.hidden = false; return; }
@@ -301,6 +316,7 @@ function home() {
     '<button class="item" id="mRes"><div class="t"><span>Results</span></div><div class="d">Who showed and what you sold, appointment by appointment</div></button>' +
     '<button class="item" id="mBook"><div class="t"><span>Book for someone</span></div><div class="d">Put an appointment on the calendar yourself</div></button>' +
     '<button class="item" id="mPlan"><div class="t"><span>Day planner</span></div><div class="d">Open the days you will work and choose what each one offers</div></button>' +
+    '<button class="item" id="mCheck"><div class="t"><span>Check a zip</span></div><div class="d">See what a customer in any zip would be offered, and why</div></button>' +
     '<button class="item" id="mSet"><div class="t"><span>Settings</span></div><div class="d">Appointment lengths, zip codes, reminder wording</div></button>' +
     '</div><div class="row"><a class="btn quiet" href="index.html" target="_blank" rel="noopener">Open the customer page</a></div>');
   CUR = 'home';
@@ -310,6 +326,7 @@ function home() {
   document.getElementById('mRes').addEventListener('click', function () { resultsScreen(); });
   document.getElementById('mPlan').addEventListener('click', function () { plannerScreen(); });
   document.getElementById('mSet').addEventListener('click', function () { settingsScreen(); });
+  document.getElementById('mCheck').addEventListener('click', function () { checkScreen(); });
   post({ op: 'agenda' }).then(function (a) {
     if (!a.ok || !document.getElementById('nSched')) return;
     AG = a;
@@ -510,6 +527,72 @@ function resultsScreen(msg, bad) {
     paint();
   }).catch(function () { needEngine(null, 'Results'); });
 }
+/* ── My areas: the map, and each area's cities ── */
+function areasScreen(msg, bad) {
+  var zi = PL.zoneInfo || [];
+  show('<h1>My areas</h1>' + (msg ? '<p class="' + (bad ? 'err' : 'ok') + '">' + esc(msg) + '</p>' : '') +
+    '<p class="muted">An area is a group of cities you reach the same way. Tap one to change its name or its cities. The first city is the middle of the area: the map puts it there, and "on the way" is measured to it.</p>' + zoneMap([]) +
+    '<div class="menu">' + zi.map(function (z, i) { return '<button class="item" data-area="' + i + '"><div class="t"><span>' + esc(z.name) + '</span>' + (z.lat == null ? '<span class="pill closed">not on the map</span>' : '') + '</div><div class="d">' + esc(z.cities) + '</div></button>'; }).join('') + '</div>' +
+    '<div class="row"><button class="btn" id="arNew">Add an area</button><button class="btn quiet" id="arBack">Back to the planner</button></div>');
+  document.getElementById('arBack').addEventListener('click', function () { plannerScreen(); });
+  document.getElementById('arNew').addEventListener('click', function () { areaEdit(null); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-area]'), function (b) { b.addEventListener('click', function () { areaEdit(zi[+b.getAttribute('data-area')]); }); });
+  wireZoneMap(document, function (name) { areaEdit(zi.filter(function (z) { return z.name === name; })[0]); });
+}
+function areaEdit(z) {
+  var isNew = !z;
+  show('<h1>' + (isNew ? 'Add an area' : esc(z.name)) + '</h1>' +
+    '<label for="arName">Name</label><input id="arName" value="' + esc(isNew ? '' : z.name) + '" placeholder="South County">' +
+    '<label for="arCities">Cities, with commas between them</label><textarea id="arCities" rows="4" placeholder="Gilroy, Morgan Hill, San Martin">' + esc(isNew ? '' : z.cities) + '</textarea>' +
+    '<p class="muted small" style="margin-top:6px">Put the city in the middle of the area first. A city can only be in one area.</p>' +
+    '<div class="row"><button class="btn" id="arSave">Save area</button>' + (isNew ? '' : '<button class="btn ghost" id="arDel">Delete this area</button>') + '<button class="btn quiet" id="arCancel">Cancel</button></div><p class="err" id="arErr" hidden></p>');
+  var errEl = document.getElementById('arErr'), moveOk = false; function err(m) { errEl.textContent = m; errEl.hidden = false; }
+  document.getElementById('arCancel').addEventListener('click', function () { areasScreen(); });
+  document.getElementById('arSave').addEventListener('click', function () {
+    var name = document.getElementById('arName').value.trim(), cities = document.getElementById('arCities').value.trim(), btn = document.getElementById('arSave');
+    if (!name) return err('Give the area a name.'); if (!cities) return err('List at least one city.');
+    btn.disabled = true; btn.textContent = 'Saving';
+    post({ op: 'savezone', name: isNew ? '' : z.name, newName: name, cities: cities, move: moveOk }).then(function (r) {
+      btn.disabled = false; btn.textContent = 'Save area';
+      if (r.shared) { moveOk = true; btn.textContent = 'Move them and save'; return err(r.error + ' Tap the button again to do that.'); }
+      if (!r.ok) return err(r.error || 'Could not save the area.');
+      PL = r; areasScreen(r.warn || 'Saved ' + name + '.', !!r.warn);
+    }).catch(function () { btn.disabled = false; btn.textContent = 'Save area'; err('Could not reach the engine.'); });
+  });
+  var del = document.getElementById('arDel');
+  if (del) del.addEventListener('click', function () {
+    if (del.getAttribute('data-sure') !== '1') { del.setAttribute('data-sure', '1'); del.textContent = 'Tap again to delete ' + z.name; return; }
+    del.disabled = true;
+    post({ op: 'deletezone', name: z.name }).then(function (r) { if (!r.ok) { del.disabled = false; del.removeAttribute('data-sure'); del.textContent = 'Delete this area'; return err(r.error || 'Could not delete it.'); } PL = r; areasScreen('Deleted ' + z.name + '.'); })
+      .catch(function () { del.disabled = false; err('Could not reach the engine.'); });
+  });
+}
+/* ── Check a zip: what one customer would be offered, and why not ── */
+function checkScreen(prev) {
+  prev = prev || {};
+  var types = CFG.types.filter(function (t) { return t.mode !== 'info'; });
+  show('<h1>Check a zip</h1><p class="muted">See exactly what a customer would be offered. Add a day to find out why a day is or is not on their list. Nothing is booked or held.</p>' +
+    '<label for="ckType">Appointment</label><select id="ckType">' + types.map(function (t) { return '<option value="' + esc(t.id) + '"' + (prev.type === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select>' +
+    '<div class="two"><div><label for="ckZip">Zip code</label><input id="ckZip" inputmode="numeric" maxlength="5" value="' + esc(prev.zip || '') + '"></div><div><label for="ckDate">Day (optional)</label><input id="ckDate" type="date" value="' + esc(prev.date || '') + '"></div></div>' +
+    '<div class="row"><button class="btn" id="ckGo">Check</button></div><p class="err" id="ckErr" hidden></p><div id="ckOut"></div>' + backRow());
+  wireBack();
+  document.getElementById('ckGo').addEventListener('click', function () {
+    var body = { op: 'checkzip', type: document.getElementById('ckType').value, zip: document.getElementById('ckZip').value.trim(), date: document.getElementById('ckDate').value };
+    var errEl = document.getElementById('ckErr'), outEl = document.getElementById('ckOut'), btn = document.getElementById('ckGo');
+    errEl.hidden = true; outEl.innerHTML = '';
+    if (body.zip && !/^\d{5}$/.test(body.zip)) { errEl.textContent = 'Five digits for the zip.'; errEl.hidden = false; return; }
+    btn.disabled = true; btn.textContent = 'Checking';
+    post(body).then(function (r) {
+      btn.disabled = false; btn.textContent = 'Check';
+      if (!r.ok) { errEl.textContent = r.error === 'unknown op' ? 'The Booking Engine needs its latest update before this screen works.' : (r.error || 'Could not check that.'); errEl.hidden = false; return; }
+      var c = r.customer, html = '';
+      if (c) html += '<div class="note">' + esc((c.city || 'That zip') + (c.zone ? ', in your ' + c.zone + ' area' : ', not in any of your areas') + (c.driveMin != null ? ', about ' + c.driveMin + ' minutes from home' : '') + '.') + (r.far ? ' ' + esc('Far enough that they pick up to three times and you confirm one.') : '') + (r.noVisit ? ' ' + esc('Visits are not offered for this zip.') : '') + '</div>';
+      if (r.day) html += '<h2>' + esc(r.day.label) + '</h2>' + (r.day.times.length ? '<p class="ok">Open: ' + esc(r.day.times.join(', ')) + '</p>' : '<p class="err">Nothing offered that day.</p>') + (r.day.reason ? '<p>' + esc(r.day.reason) + '</p>' : '') + (r.day.note ? '<p class="muted small">' + esc(r.day.note) + '</p>' : '');
+      html += '<h2>What their page shows</h2>' + (r.days.length ? r.days.map(function (d) { return '<div class="card"><div class="who">' + esc(d.label) + '</div>' + (d.hint ? '<div class="muted small">' + esc(d.hint) + '</div>' : '') + '<div class="muted small">' + esc(d.times.join(', ')) + '</div></div>'; }).join('') : '<p class="muted">No days at all, so they get the "leave me your number" form.</p>');
+      outEl.innerHTML = html;
+    }).catch(function () { btn.disabled = false; btn.textContent = 'Check'; errEl.textContent = 'Could not reach the engine.'; errEl.hidden = false; });
+  });
+}
 /* ── Day planner ── */
 function offerText(mode, offer) {
   if (mode === 'closed') return 'Nothing can be booked';
@@ -529,12 +612,64 @@ function dayLine(d) {
   if (secs.length === 1) return secHours(secs[0]) + ' · ' + offerText(secs[0].mode, secs[0].offer);
   return secs.map(function (x) { return secHours(x) + ' ' + kindName(x.mode) + ': ' + offerText(x.mode, x.offer); }).join(' · ');
 }
+/* ── the area map: a simple drawing of the greater Bay Area with one tappable chip per area ──
+   Each chip sits where its area's first city is (the engine sends lat and lng); chips that would
+   overlap are nudged apart and keep a thin line back to their real spot. */
+var MAP = { w: 300, h: 390, lngW: -123.15, lngSpan: 1.95, latN: 38.3, latSpan: 2.0 };
+function mapXY(lat, lng) { return [(lng - MAP.lngW) / MAP.lngSpan * MAP.w, (MAP.latN - lat) / MAP.latSpan * MAP.h]; }
+var MAP_COAST = [[38.65, -123.38], [38.33, -123.06], [38.0, -123.02], [37.9, -122.7], [37.83, -122.52], [37.78, -122.51], [37.6, -122.5], [37.46, -122.44], [37.25, -122.41], [37.11, -122.33], [37.01, -122.19], [36.95, -122.03], [36.975, -121.95], [36.96, -121.9], [36.85, -121.81], [36.8, -121.79], [36.68, -121.81], [36.6, -121.89], [36.63, -121.94], [36.55, -121.93], [36.4, -121.91], [36.3, -121.89]];
+var MAP_BAY = [[37.82, -122.5], [37.87, -122.46], [37.95, -122.48], [38.03, -122.44], [38.12, -122.4], [38.13, -122.26], [38.06, -122.2], [37.97, -122.36], [37.88, -122.31], [37.75, -122.22], [37.6, -122.14], [37.48, -122.02], [37.44, -122.0], [37.45, -122.1], [37.53, -122.2], [37.62, -122.36], [37.73, -122.37], [37.8, -122.4]];
+function mapPts(list) { return list.map(function (q) { var xy = mapXY(q[0], q[1]); return xy[0].toFixed(1) + ',' + xy[1].toFixed(1); }).join(' '); }
+function zoneChips() {
+  var chips = (PL.zoneInfo || []).filter(function (z) { return z.lat != null && z.lng != null; }).map(function (z) {
+    var xy = mapXY(z.lat, z.lng), words = z.name.split(' '), lines = [z.name];
+    if (z.name.length > 12 && words.length > 1) { var best = 1, bd = 1e9; for (var i = 1; i < words.length; i++) { var a = words.slice(0, i).join(' ').length, b = words.slice(i).join(' ').length, dd = Math.abs(a - b); if (dd < bd) { bd = dd; best = i; } } lines = [words.slice(0, best).join(' '), words.slice(best).join(' ')]; }
+    var w = Math.max.apply(null, lines.map(function (l) { return l.length; })) * 6.1 + 14, h = lines.length * 12 + 9;
+    return { name: z.name, cities: z.cities, x0: xy[0], y0: xy[1], x: Math.max(w / 2 + 2, Math.min(MAP.w - w / 2 - 2, xy[0])), y: Math.max(h / 2 + 2, Math.min(MAP.h - h / 2 - 2, xy[1])), w: w, h: h, lines: lines };
+  });
+  /* home is a fixed spot the chips keep clear of, so its marker stays readable */
+  var hxy = mapXY(36.977, -121.899); chips.push({ fixed: true, x: hxy[0] - 16, y: hxy[1] - 5, w: 50, h: 20 });
+  /* nudge overlapping chips apart, mostly up and down */
+  for (var pass = 0; pass < 80; pass++) {
+    var moved = false;
+    for (var i2 = 0; i2 < chips.length; i2++) for (var j = i2 + 1; j < chips.length; j++) {
+      var a2 = chips[i2], b2 = chips[j], ox = (a2.w + b2.w) / 2 + 3 - Math.abs(a2.x - b2.x), oy = (a2.h + b2.h) / 2 + 3 - Math.abs(a2.y - b2.y);
+      if (ox <= 0 || oy <= 0) continue;
+      moved = true;
+      var ka = a2.fixed ? 0 : b2.fixed ? 1 : 0.5, kb = b2.fixed ? 0 : a2.fixed ? 1 : 0.5;
+      if (oy <= ox * 1.6) { var sy = (a2.y <= b2.y ? -1 : 1) * oy; a2.y += sy * ka; b2.y -= sy * kb; } else { var sx = (a2.x <= b2.x ? -1 : 1) * ox; a2.x += sx * ka; b2.x -= sx * kb; }
+    }
+    chips.forEach(function (c) { if (c.fixed) return; c.x = Math.max(c.w / 2 + 2, Math.min(MAP.w - c.w / 2 - 2, c.x)); c.y = Math.max(c.h / 2 + 2, Math.min(MAP.h - c.h / 2 - 2, c.y)); });
+    if (!moved) break;
+  }
+  return chips.filter(function (c) { return !c.fixed; });
+}
+function zoneMap(selected) {
+  var chips = zoneChips(); if (!chips.length) return '';
+  var home = mapXY(36.977, -121.899);
+  return '<svg class="zmap" viewBox="0 0 ' + MAP.w + ' ' + MAP.h + '" role="group" aria-label="Map of your areas">' +
+    '<polygon class="land" points="' + mapPts(MAP_COAST) + ' ' + MAP.w + ',' + MAP.h + ' ' + MAP.w + ',0"></polygon><polygon class="water" points="' + mapPts(MAP_BAY) + '"></polygon>' +
+    '<circle class="zhome" cx="' + home[0].toFixed(1) + '" cy="' + home[1].toFixed(1) + '" r="4"></circle><text class="zhomet" x="' + (home[0] - 7).toFixed(1) + '" y="' + (home[1] - 7).toFixed(1) + '" text-anchor="end">Home</text>' +
+    chips.map(function (c) { return Math.abs(c.x - c.x0) + Math.abs(c.y - c.y0) > 8 ? '<line class="zline" x1="' + c.x0.toFixed(1) + '" y1="' + c.y0.toFixed(1) + '" x2="' + c.x.toFixed(1) + '" y2="' + c.y.toFixed(1) + '"></line><circle class="zdot" cx="' + c.x0.toFixed(1) + '" cy="' + c.y0.toFixed(1) + '" r="2.5"></circle>' : ''; }).join('') +
+    chips.map(function (c) {
+      var on = (selected || []).indexOf(c.name) >= 0;
+      return '<g class="zchip' + (on ? ' on' : '') + '" data-zchip="' + esc(c.name) + '" role="button" tabindex="0" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(c.name) + '"><rect x="' + (c.x - c.w / 2).toFixed(1) + '" y="' + (c.y - c.h / 2).toFixed(1) + '" width="' + c.w.toFixed(1) + '" height="' + c.h.toFixed(1) + '" rx="9"></rect>' +
+        c.lines.map(function (l, i) { return '<text x="' + c.x.toFixed(1) + '" y="' + (c.y - (c.lines.length - 1) * 6 + i * 12 + 3.6).toFixed(1) + '" text-anchor="middle">' + esc(l) + '</text>'; }).join('') + '</g>';
+    }).join('') + '</svg>';
+}
+function wireZoneMap(root, onTap) {
+  Array.prototype.forEach.call((root || document).querySelectorAll('[data-zchip]'), function (g) {
+    var fire = function (e) { if (e) e.preventDefault(); onTap(g.getAttribute('data-zchip'), g); };
+    g.addEventListener('click', fire); g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') fire(e); });
+  });
+}
+function zoneCities(name) { var z = (PL.zoneInfo || []).filter(function (x) { return x.name === name; })[0]; return z ? z.cities : ''; }
 /* what a field day's areas mean right now */
 function zoneList(d) { return d.zones && d.zones.length ? d.zones : (d.zone ? String(d.zone).split(',').map(function (x) { return x.trim(); }).filter(String) : []); }
 function zoneText(d) {
-  var z = zoneList(d); if (!z.length || d.mode === 'event') return '';
-  if (d.lockedZones && d.lockedZones.length) return ' · now ' + d.lockedZones.join(' or ') + ' only';
-  return z.length > 1 ? ' · ' + z.join(' or ') + ', first booking decides' : ' · ' + z[0] + ' only';
+  var z = zoneList(d); if (d.mode === 'event') return '';
+  if (d.anchor && d.anchor.length) return ' · route set by a visit in ' + d.anchor.join(' and ');
+  return z.length ? ' · opens for ' + z.join(' or ') : '';
 }
 var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 function plannerScreen(msg, fresh) {
@@ -542,7 +677,7 @@ function plannerScreen(msg, fresh) {
     PL = p;
     var html = '<h1>Day planner</h1>' + (msg ? '<p class="ok">' + esc(msg) + '</p>' : '') +
       '<p class="muted">' + (p.autoWeek ? 'Every day follows your standard week unless you change it here. Tap a day to change it.' : 'Customers can only book a day you have opened. Open a whole week with one tap, or tap a day to set it yourself. Event days are always open.') + '</p>' +
-      '<div class="row" style="margin-top:6px"><button class="btn ghost" id="plWeek">My standard week</button><button class="btn ghost" id="plEvent">Add an event</button></div>';
+      '<div class="row" style="margin-top:6px"><button class="btn ghost" id="plWeek">My standard week</button><button class="btn ghost" id="plEvent">Add an event</button><button class="btn ghost" id="plAreas">My areas</button></div>';
     var weeks = [], byWeek = {};
     p.days.forEach(function (d, i) { d._i = i; var k = d.monday || d.date; if (!byWeek[k]) { byWeek[k] = []; weeks.push(k); } byWeek[k].push(d); });
     weeks.forEach(function (k) {
@@ -562,6 +697,7 @@ function plannerScreen(msg, fresh) {
     show(html + backRow()); wireBack();
     document.getElementById('plWeek').addEventListener('click', weekScreen);
     document.getElementById('plEvent').addEventListener('click', function () { eventScreen(null); });
+    document.getElementById('plAreas').addEventListener('click', function () { areasScreen(); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-day]'), function (el2) { el2.addEventListener('click', function () { dayScreen(p.days[+el2.getAttribute('data-day')]); }); });
     function weekOp(op, k, btn, done) {
       btn.disabled = true; btn.textContent = 'Working';
@@ -595,8 +731,10 @@ function planEditor(d, isWeekday) {
     '<div id="peOpen"><div id="peSecs"></div>' +
     '<div class="acts" style="margin-top:10px"><button class="sbtn go" id="peAddSec" type="button">Add another section</button></div>' +
     (PL.zoomOn ? '' : '<p class="muted small" style="margin-top:8px">Zoom is switched off as an appointment type right now, so ticking it has no effect yet.</p>') +
-    (isWeekday ? '' : '<div id="peZoneRow"><label style="margin-top:16px">Field visits only for customers in these areas (optional)</label><div id="peZones">' + PL.zones.map(function (z) { return '<label class="check"><input type="checkbox" data-zone="' + esc(z) + '"' + (zsel.indexOf(z) >= 0 ? ' checked' : '') + '> ' + esc(z) + '</label>'; }).join('') + '</div>' +
-      '<p class="muted small" style="margin-top:6px">None ticked means any area. Tick two or more and the first customer to book decides: the day then stays in their area. Customers on the way to an area count too' + (PL.corridorMin ? ', up to ' + esc(PL.corridorMin) + ' minutes off your route' : ' once you turn that on') + ' (change it in Settings).</p></div>') +
+    (isWeekday ? '' : '<div id="peZoneRow"><label style="margin-top:16px">Which areas can start this field day? (optional)</label>' +
+      '<p class="muted small" style="margin:0">Tap areas on the map or tick them below. None means anyone in reach. Only customers in these areas, or on the way to them, can book while the day is empty. After the first visit is booked, the route decides: anyone who adds ' + esc(PL.detourCapMin || 20) + ' minutes of driving or less can book, whatever their area.</p>' +
+      zoneMap(zsel) + '<p class="muted small" id="peZoneCities" style="margin:2px 0 8px;min-height:1.3em"></p>' +
+      '<div id="peZones">' + PL.zones.map(function (z) { return '<label class="check"><input type="checkbox" data-zone="' + esc(z) + '"' + (zsel.indexOf(z) >= 0 ? ' checked' : '') + '> ' + esc(z) + '</label>'; }).join('') + '</div></div>') +
     '</div>' + (isWeekday ? '' : '<label for="peNote">Note to yourself (optional)</label><input id="peNote" value="' + esc(d.note || '') + '">');
 }
 function syncSections() {
@@ -640,6 +778,17 @@ function wireEditor(d) {
   function sync() { document.getElementById('peOpen').hidden = m.value === 'closed'; }
   m.addEventListener('change', sync); sync();
   drawSections(); zoneVis();
+  /* map and tick boxes stay in step */
+  var zrow = document.getElementById('peZoneRow');
+  if (zrow) {
+    var box = function (name) { return Array.prototype.filter.call(zrow.querySelectorAll('[data-zone]'), function (c) { return c.getAttribute('data-zone') === name; })[0]; };
+    var say = function (name) { var el2 = document.getElementById('peZoneCities'); if (el2) el2.textContent = name ? name + ': ' + zoneCities(name) : ''; };
+    wireZoneMap(zrow, function (name, g) { var c = box(name); if (!c) return; c.checked = !c.checked; g.setAttribute('class', 'zchip' + (c.checked ? ' on' : '')); g.setAttribute('aria-pressed', c.checked ? 'true' : 'false'); say(name); });
+    Array.prototype.forEach.call(zrow.querySelectorAll('[data-zone]'), function (c) { c.addEventListener('change', function () {
+      var g = Array.prototype.filter.call(zrow.querySelectorAll('[data-zchip]'), function (x) { return x.getAttribute('data-zchip') === c.getAttribute('data-zone'); })[0];
+      if (g) { g.setAttribute('class', 'zchip' + (c.checked ? ' on' : '')); g.setAttribute('aria-pressed', c.checked ? 'true' : 'false'); } say(c.getAttribute('data-zone'));
+    }); });
+  }
   document.getElementById('peAddSec').addEventListener('click', function () {
     syncSections();
     var last = EDS[EDS.length - 1], lm = last && /^(\d\d):(\d\d)$/.exec(last.end || ''), h = lm ? Math.min(+lm[1], 21) : 13, mm = lm ? lm[2] : '00';
