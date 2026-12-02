@@ -527,6 +527,124 @@ function resultsScreen(msg, bad) {
     paint();
   }).catch(function () { needEngine(null, 'Results'); });
 }
+/* ── Save the planner as a PDF ─────────────────────────────────────────
+   A record of what is open to customers: every opened day with its hours, what can be booked, its
+   areas, and the details of each event. The PDF is written right here in the page (plain text in
+   Helvetica, no library, nothing sent anywhere) and handed to the phone's share sheet, where Mail,
+   Save to Files and Print all live. */
+/* PDF-START */
+var PDF_W = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584];
+function pdfClean(x) { return String(x == null ? '' : x).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-').replace(/·/g, '-').replace(/…/g, '...').replace(/\s+/g, ' ').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?').trim(); }
+function pdfWidth(x, size, bold) { var w = 0; for (var i = 0; i < x.length; i++) { var c = x.charCodeAt(i); w += c >= 32 && c <= 126 ? PDF_W[c - 32] : 556; } return w * size / 1000 * (bold ? 1.07 : 1); }
+function pdfWrap(x, size, bold, max) {
+  var out = [], line = '';
+  x.split(' ').forEach(function (word) {
+    while (pdfWidth(word, size, bold) > max) { var n = word.length - 1; while (n > 1 && pdfWidth(word.slice(0, n), size, bold) > max) n--; if (line) { out.push(line); line = ''; } out.push(word.slice(0, n)); word = word.slice(n); }
+    var next = line ? line + ' ' + word : word;
+    if (pdfWidth(next, size, bold) > max && line) { out.push(line); line = word; } else line = next;
+  });
+  if (line || !out.length) out.push(line);
+  return out;
+}
+function pdfEsc(x) { var out = ''; for (var i = 0; i < x.length; i++) { var c = x.charCodeAt(i), ch = x.charAt(i); out += ch === '(' || ch === ')' || ch === '\\' ? '\\' + ch : c > 126 ? '\\' + ('000' + c.toString(8)).slice(-3) : ch; } return out; }
+/* lines: [{ t: 'h1' | 'sub' | 'h2' | 'day' | 'p' | 'small', s: 'text' }] -> the bytes of a PDF, as a string of single-byte characters */
+function pdfBuild(lines, footer) {
+  var W = 612, H = 792, M = 54, pages = [], cur = null, y = 0;
+  var STY = { h1: { size: 19, bold: 1, after: 4 }, sub: { size: 10, gray: 1, after: 8 }, h2: { size: 13, bold: 1, before: 16, after: 6, rule: 1 }, day: { size: 11.5, bold: 1, before: 10, after: 2 }, p: { size: 10.5, indent: 12, after: 1 }, small: { size: 9, gray: 1, indent: 12, after: 1 } };
+  function newPage() { cur = []; pages.push(cur); y = H - M; }
+  newPage();
+  function tall(ln) { var st = STY[ln.t] || STY.p; return (st.before || 0) + pdfWrap(pdfClean(ln.s), st.size, st.bold, W - 2 * M - (st.indent || 0)).length * st.size * 1.36 + (st.after || 0) + (st.rule ? 4 : 0); }
+  /* how much room the lines that belong under this one need: a day stays in one piece, and a week
+     heading travels with its first day */
+  function under(idx) {
+    var t = lines[idx].t, h = 0, j = idx + 1;
+    if (t === 'day') { for (; j < lines.length && lines[j].t !== 'day' && lines[j].t !== 'h2' && lines[j].t !== 'h1'; j++) h += tall(lines[j]); }
+    else if (t === 'h2' && j < lines.length && lines[j].t === 'day') h = tall(lines[j]) + under(j);
+    return Math.min(h, 420);
+  }
+  lines.forEach(function (ln, idx) {
+    var st = STY[ln.t] || STY.p, lh = st.size * 1.36, parts = pdfWrap(pdfClean(ln.s), st.size, st.bold, W - 2 * M - (st.indent || 0));
+    var need = (st.before || 0) + parts.length * lh + (st.after || 0) + (st.rule ? 4 : 0);
+    if (y - need - under(idx) < M + 16 && cur.length) newPage(); else if (cur.length) y -= (st.before || 0);
+    parts.forEach(function (t) { y -= lh; cur.push((st.gray ? '0.38 g ' : '0 g ') + 'BT /' + (st.bold ? 'F2' : 'F1') + ' ' + st.size + ' Tf ' + (M + (st.indent || 0)) + ' ' + y.toFixed(1) + ' Td (' + pdfEsc(t) + ') Tj ET'); });
+    if (st.rule) { y -= 4; cur.push('0.78 G 0.6 w ' + M + ' ' + y.toFixed(1) + ' m ' + (W - M) + ' ' + y.toFixed(1) + ' l S'); }
+    y -= (st.after || 0);
+  });
+  pages.forEach(function (pg, i) { pg.push('0.45 g BT /F1 8.5 Tf ' + M + ' 30 Td (' + pdfEsc(pdfClean((footer ? footer + ' | ' : '') + 'Page ' + (i + 1) + ' of ' + pages.length)) + ') Tj ET'); });
+  var objs = [];
+  objs[0] = '<< /Type /Catalog /Pages 2 0 R >>';
+  objs[1] = '';
+  objs[2] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
+  objs[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
+  var kids = [];
+  pages.forEach(function (pg) {
+    var content = pg.join('\n'), pn = objs.length + 1;
+    kids.push(pn + ' 0 R');
+    objs.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + (pn + 1) + ' 0 R >>');
+    objs.push('<< /Length ' + content.length + ' >>\nstream\n' + content + '\nendstream');
+  });
+  objs[1] = '<< /Type /Pages /Kids [' + kids.join(' ') + '] /Count ' + pages.length + ' >>';
+  var out = '%PDF-1.4\n', offs = [];
+  objs.forEach(function (o, i) { offs.push(out.length); out += (i + 1) + ' 0 obj\n' + o + '\nendobj\n'; });
+  var xref = out.length;
+  out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + offs.map(function (n) { return ('0000000000' + n).slice(-10) + ' 00000 n \n'; }).join('') + 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n';
+  return { text: out, pages: pages.length };
+}
+/* PDF-END */
+function longDate(ds) { var q = String(ds).split('-'), dt = new Date(+q[0], +q[1] - 1, +q[2]); return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][dt.getDay()] + ', ' + ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][dt.getMonth()] + ' ' + dt.getDate() + ', ' + dt.getFullYear(); }
+/* the planner, as the lines of the document: only days a customer can book */
+function plannerLines(p) {
+  var L = [], open = p.days.filter(function (d) { return d.mode === 'event' || (d.mode !== 'closed' && (d.custom || p.autoWeek)); });
+  L.push({ t: 'h1', s: 'Days open for booking' });
+  L.push({ t: 'sub', s: 'Prepared ' + longDate(todayStr()) + (p.days.length ? '. Covers ' + longDate(p.days[0].date) + ' through ' + longDate(p.days[p.days.length - 1].date) : '') + '. Any day not listed is closed to customers.' });
+  if (!open.length) { L.push({ t: 'p', s: 'No days are open to customers right now.' }); return L; }
+  var lastWeek = '';
+  open.forEach(function (d) {
+    var wk = d.monday || d.date;
+    if (wk !== lastWeek) { lastWeek = wk; L.push({ t: 'h2', s: 'Week of ' + longDate(wk).replace(/^[A-Za-z]+, /, '') }); }
+    var kind = d.mode === 'event' ? 'Service Event' : d.mode === 'mixed' ? 'Field and home office' : d.mode === 'route' ? 'Field day' : 'Home office';
+    L.push({ t: 'day', s: longDate(d.date).replace(/, \d{4}$/, '') + ': ' + kind });
+    if (d.closedBy) L.push({ t: 'p', s: 'CLOSED to customers by an all-day entry on your calendar: ' + d.closedBy + '.' });
+    if (d.mode === 'event') {
+      var ev = d.event || {};
+      L.push({ t: 'p', s: (ev.venue || d.venue || 'Event') + (ev.address ? ', ' + ev.address : '') });
+      if (ev.findMe) L.push({ t: 'p', s: 'Where to find me: ' + ev.findMe });
+      (ev.sections && ev.sections.length ? ev.sections : [{ start: d.start, end: d.end, slotMin: ev.slotMin || 45 }]).forEach(function (x) { L.push({ t: 'p', s: t12(x.start) + ' to ' + t12(x.end) + ': ' + x.slotMin + '-minute appointments' }); });
+      if (d.later && d.opensOn) L.push({ t: 'p', s: 'Customers can book this from ' + d.opensOn + '.' });
+      if (ev.link) L.push({ t: 'small', s: 'Booking link: ' + ev.link });
+    } else {
+      (d.sections || []).forEach(function (x) { L.push({ t: 'p', s: secHours(x) + ': ' + (x.mode === 'route' ? 'in the field' : 'home office') + '. Customers can book: ' + offerText(x.mode, x.offer) + '.' }); });
+      if ((d.sections || []).some(function (x) { return x.mode === 'route'; })) {
+        var z = zoneList(d);
+        L.push({ t: 'p', s: z.length ? 'Areas that can start the day: ' + z.join(', ') + '.' : 'Open to any area in reach.' });
+        if (d.anchor && d.anchor.length) L.push({ t: 'p', s: 'The route is already set by a visit in ' + d.anchor.join(' and ') + '.' });
+      }
+    }
+    if (d.booked) L.push({ t: 'small', s: d.booked + (d.booked === 1 ? ' appointment' : ' appointments') + ' already booked.' });
+    if (d.note && d.note !== 'standard week') L.push({ t: 'small', s: 'Note: ' + d.note });
+  });
+  return L;
+}
+function plannerPdf(p, btn, msgEl) {
+  function say(m, bad) { if (!msgEl) return; msgEl.textContent = m; msgEl.className = bad ? 'err small' : 'muted small'; msgEl.hidden = false; }
+  try {
+    var pdf = pdfBuild(plannerLines(p), 'Booking Center - Cutco Carlo'), bytes = new Uint8Array(pdf.text.length);
+    for (var i = 0; i < pdf.text.length; i++) bytes[i] = pdf.text.charCodeAt(i) & 255;
+    var blob = new Blob([bytes], { type: 'application/pdf' }), name = 'Booking Center days ' + todayStr() + '.pdf', file = null;
+    try { file = new File([blob], name, { type: 'application/pdf' }); } catch (e1) { file = null; }
+    var download = function () {
+      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e2) {} }, 60000);
+      say('Saved "' + name + '" (' + pdf.pages + (pdf.pages === 1 ? ' page' : ' pages') + '). Look in your downloads.');
+    };
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: 'Booking Center days' }).then(function () { say('Done. The PDF went where you sent it.'); })
+        .catch(function (e3) { if (e3 && e3.name === 'AbortError') say('Nothing was sent. Tap Save as PDF to try again.'); else download(); });
+      say('Choose Mail to email it to yourself, Save to Files to keep it, or Print.');
+    } else download();
+  } catch (e) { say('Could not make the PDF: ' + (e && e.message ? e.message : e), true); }
+}
 /* ── My areas: the map, and each area's cities ── */
 function areasScreen(msg, bad) {
   var zi = PL.zoneInfo || [];
@@ -677,7 +795,7 @@ function plannerScreen(msg, fresh) {
     PL = p;
     var html = '<h1>Day planner</h1>' + (msg ? '<p class="ok">' + esc(msg) + '</p>' : '') +
       '<p class="muted">' + (p.autoWeek ? 'Every day follows your standard week unless you change it here. Tap a day to change it.' : 'Customers can only book a day you have opened. Open a whole week with one tap, or tap a day to set it yourself. Event days are always open.') + '</p>' +
-      '<div class="row" style="margin-top:6px"><button class="btn ghost" id="plWeek">My standard week</button><button class="btn ghost" id="plEvent">Add an event</button><button class="btn ghost" id="plAreas">My areas</button></div>';
+      '<div class="row" style="margin-top:6px"><button class="btn ghost" id="plWeek">My standard week</button><button class="btn ghost" id="plEvent">Add an event</button><button class="btn ghost" id="plAreas">My areas</button><button class="btn ghost" id="plPdf">Save as PDF</button></div><p class="muted small" id="plPdfMsg" hidden></p>';
     var weeks = [], byWeek = {};
     p.days.forEach(function (d, i) { d._i = i; var k = d.monday || d.date; if (!byWeek[k]) { byWeek[k] = []; weeks.push(k); } byWeek[k].push(d); });
     weeks.forEach(function (k) {
@@ -698,6 +816,7 @@ function plannerScreen(msg, fresh) {
     document.getElementById('plWeek').addEventListener('click', weekScreen);
     document.getElementById('plEvent').addEventListener('click', function () { eventScreen(null); });
     document.getElementById('plAreas').addEventListener('click', function () { areasScreen(); });
+    document.getElementById('plPdf').addEventListener('click', function () { plannerPdf(p, document.getElementById('plPdf'), document.getElementById('plPdfMsg')); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-day]'), function (el2) { el2.addEventListener('click', function () { dayScreen(p.days[+el2.getAttribute('data-day')]); }); });
     function weekOp(op, k, btn, done) {
       btn.disabled = true; btn.textContent = 'Working';
