@@ -153,7 +153,7 @@ function demoAdmin(body) {
   if (body.op === 'adminmove') { var b = X.bookings.filter(function (x) { return x.id === body.bookingId; })[0]; if (/^12:00/.test(body.start) && !body.force) return { ok: false, conflict: true, with: ['Lunch (12:00 PM to 1:00 PM)'], error: 'That time overlaps Lunch (12:00 PM to 1:00 PM)' };
     var st = body.start.split(':'), len = b.end - b.start; b.date = body.date; b.dayLabel = pretty(body.date); b.start = (+st[0]) * 60 + (+st[1]); b.end = b.start + len; b.clock = b.time = hm12(b.start); X.bookings.sort(function (a, c) { return a.date < c.date ? -1 : a.date > c.date ? 1 : a.start - c.start; }); return { ok: true, when: b.dayLabel + ', ' + b.clock, emailed: body.sendEmail !== false, clash: [] }; }
   if (body.op === 'approve') { var r = X.requests.filter(function (x) { return x.id === body.bookingId; })[0]; X.requests = X.requests.filter(function (x) { return x !== r; }); if (body.decline) return { ok: true, declined: true };
-    var c = r.choices[body.choice || 0]; r.status = 'Confirmed'; r.date = c.date; r.dayLabel = pretty(c.date); r.start = c.s; r.end = c.s + 90; r.clock = r.time = hm12(c.s); X.bookings.push(r); return { ok: true, confirmed: true, when: c.label }; }
+    var c = body.date ? { date: body.date, s: +body.start, label: pretty(body.date) + ', ' + hm12(+body.start) } : r.choices[body.choice || 0]; if (body.date && /^1[23]:/.test(hm12(c.s)) && !body.force) { X.requests.push(r); return { ok: false, conflict: true, with: ['Lunch (12:00 PM to 1:00 PM)'], error: 'That time overlaps Lunch (12:00 PM to 1:00 PM)' }; } r.status = 'Confirmed'; r.date = c.date; r.dayLabel = pretty(c.date); r.start = c.s; r.end = c.s + 90; r.clock = r.time = hm12(c.s); X.bookings.push(r); return { ok: true, confirmed: true, when: c.label }; }
   if (body.op === 'saveevent') { if (!body.venue && !body.address) return { ok: false, error: 'give the event a venue name or an address' }; var eid = (body.eventId || (body.venue || 'event').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '-demo');
     var dsec = (body.sections && body.sections.length ? body.sections : [{ start: body.start, end: body.end, slotMin: body.slotMin }]).map(function (x) { return { start: x.start, end: x.end, slotMin: parseInt(x.slotMin, 10) || 45 }; });
     if (!X.venues.some(function (v) { return v.name === body.venue && v.address === body.address; })) { X.venues.push({ name: body.venue || '', address: body.address || '', findMe: body.findMe || '' }); X.venues.sort(function (a, b) { return a.name < b.name ? -1 : 1; }); }
@@ -420,12 +420,12 @@ function requestsScreen(msg, bad) {
     if (!a.ok) return needEngine(a, 'Waiting for you');
     AG = a;
     var html = '<h1>Waiting for you</h1>' + (msg ? '<p class="' + (bad ? 'err' : 'ok') + '">' + esc(msg) + '</p>' : '') +
-      '<p class="muted">These customers are far enough away that they picked a few times instead of booking one. Confirm the one that suits your route and they get the confirmation email.</p>';
+      '<p class="muted">These customers are far enough away that they picked a few times instead of booking one. Confirm the one that suits your route and they get the confirmation email. If you agreed on a different time with them, tap Pick another time.</p>';
     var cbs = a.callbacks || [];
     if (!a.requests.length && !cbs.length) html += '<p class="muted">Nothing is waiting on you.</p>';
     a.requests.forEach(function (r, i) {
       html += '<div class="card"><div class="who">' + esc(r.name) + '</div><div class="when">' + esc(r.type) + '</div><div class="muted small">' + esc(r.where || r.zip || '') + '</div>' + (r.overdue ? '<div class="err small" style="margin-top:6px">Waiting longer than you promised. They have not been told anything yet.</div>' : '') + '<div class="acts">' +
-        r.choices.map(function (c, k) { return '<button class="sbtn go" data-ok="' + i + ':' + k + '">Confirm ' + esc(c.label) + '</button>'; }).join('') + '</div><div class="acts">' + contactBtns(r) + '<button class="sbtn warn" data-no="' + i + '">Decline</button></div></div>';
+        r.choices.map(function (c, k) { return '<button class="sbtn go" data-ok="' + i + ':' + k + '">Confirm ' + esc(c.label) + '</button>'; }).join('') + '<button class="sbtn" data-re="' + i + '">Pick another time</button></div><div class="acts">' + contactBtns(r) + '<button class="sbtn warn" data-no="' + i + '">Decline</button></div></div>';
     });
     if (cbs.length) {
       html += '<h2>Asked for a call back</h2><p class="muted small">These people found no time that worked and left their number.</p>';
@@ -455,7 +455,62 @@ function requestsScreen(msg, bad) {
       })(false);
     }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-no]'), function (el2) { el2.addEventListener('click', function () { declineScreen(a.requests[+el2.getAttribute('data-no')]); }); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-re]'), function (el2) { el2.addEventListener('click', function () { retimeScreen(a.requests[+el2.getAttribute('data-re')]); }); });
   }).catch(function () { needEngine(null, 'Waiting for you'); });
+}
+/* v2.3: a request confirmed at a day and time Carlo agreed with the customer, not one of their choices */
+function prettyDate(ds) { var q = String(ds || '').split('-'); if (q.length !== 3) return ''; var d = new Date(+q[0], +q[1] - 1, +q[2]); return isNaN(d) ? '' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()] + ' ' + MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getDate(); }
+function retimeWindow(r) { var m = String(r.time || '').match(/\((\d{1,2}):(\d{2}) (AM|PM) to /); if (!m || r.start == null) return 0; var h = (+m[1]) % 12 + (m[3] === 'PM' ? 12 : 0), w = r.start - (h * 60 + (+m[2])); return w > 0 && w <= 120 ? w : 0; }
+function retimeScreen(r, prev) {
+  prev = prev || {};
+  var first = r.name.split(' ')[0], len = (r.end || 0) - (r.start || 0), win = retimeWindow(r);
+  var s0 = prev.start != null ? prev.start : r.start, startVal = pad5(Math.floor(s0 / 60) + ':' + ('0' + s0 % 60).slice(-2));
+  show('<h1>New time for ' + esc(first) + '</h1><p class="muted">' + esc(r.type) + (len > 0 ? ', ' + len + ' minutes' : '') + '. They asked for ' + esc(r.choices.map(function (c) { return c.label; }).join('; ') || (r.dayLabel + ', ' + r.clock)) + '.</p>' +
+    '<div class="two"><div><label for="rtDate">Day</label><input id="rtDate" type="date" min="' + esc(todayStr()) + '" value="' + esc(prev.date || r.date) + '"></div><div><label for="rtStart">Start time</label><input id="rtStart" type="time" step="900" value="' + esc(startVal) + '"></div></div>' +
+    '<div class="note" id="rtInfo"></div>' +
+    '<p class="muted small">' + (r.email ? 'Confirming puts it on your calendar and emails them the confirmation with this time.' : 'Confirming puts it on your calendar. There is no email on file, so text them the time yourself.') + '</p>' +
+    '<div class="row"><button class="btn" id="rtGo">Confirm this time</button><button class="btn quiet" id="rtBack">Back to the list</button></div><p class="err" id="rtErr" hidden></p>');
+  document.getElementById('rtBack').addEventListener('click', function () { requestsScreen(); });
+  function read() { var m = document.getElementById('rtStart').value.match(/^(\d{1,2}):(\d{2})/); return { date: document.getElementById('rtDate').value, start: m ? (+m[1]) * 60 + (+m[2]) : null }; }
+  function info() {
+    var box = document.getElementById('rtInfo'); if (!box) return;
+    var v = read(), L = [];
+    if (!v.date || v.start == null) { box.innerHTML = 'Choose a day and a start time.'; return; }
+    L.push('<b>' + esc(prettyDate(v.date)) + '</b>. ' + esc(first) + ' will be told: ' + esc(win ? 'around ' + hm12(v.start) + ' (' + hm12(v.start - win) + ' to ' + hm12(v.start + win) + ')' : hm12(v.start)) + '.' + (len > 0 ? ' You are done there about ' + esc(hm12(v.start + len)) + '.' : ''));
+    var same = ((AG && AG.bookings) || []).filter(function (b) { return b.date === v.date; });
+    if (same.length) L.push('Already booked that day: ' + same.map(function (b) { var hit = len > 0 && v.start < b.end && b.start < v.start + len; return (hit ? '<b>' : '') + esc(b.name + ', ' + hm12(b.start) + ' to ' + hm12(b.end) + (b.mode === 'home' && b.where ? ' at ' + String(b.where).split(',').slice(1, 2).join('').trim() : '')) + (hit ? ' (overlaps)</b>' : ''); }).join('; ') + '.');
+    else L.push('Nothing else is booked that day yet.');
+    var d = PL && PL.days ? PL.days.filter(function (x) { return x.date === v.date; })[0] : null;
+    if (d) {
+      if (d.closedBy) L.push('Your calendar has that day blocked: ' + esc(d.closedBy) + '.');
+      else if (d.mode === 'event') L.push('That is an event day' + (d.venue ? ' at ' + esc(d.venue) : '') + ', ' + esc(t12(d.start) + ' to ' + t12(d.end)) + '.');
+      else if (d.mode === 'closed' || (!PL.autoWeek && !d.custom)) L.push('That day is not open to customers. Confirming here still books it, and the rest of the day stays closed until you open it in the Day planner.');
+      else L.push('Customers see that day as a ' + esc((MODE_NAME[d.mode] || d.mode).toLowerCase()) + ', ' + esc(t12(d.start) + ' to ' + t12(d.end)) + (d.zones && d.zones.length ? ', starting in ' + esc(d.zones.join(' or ')) : '') + '.');
+    }
+    box.innerHTML = L.join('<br>');
+  }
+  document.getElementById('rtDate').addEventListener('change', info); document.getElementById('rtStart').addEventListener('change', info);
+  document.getElementById('rtDate').addEventListener('input', info); document.getElementById('rtStart').addEventListener('input', info);
+  info();
+  if (!PL) post({ op: 'plans' }).then(function (p) { if (p && p.ok) { PL = p; info(); } }).catch(function () {});
+  function go(force) {
+    var v = read(), errEl = document.getElementById('rtErr'), btn = document.getElementById('rtGo');
+    function fail(msg) { btn.disabled = false; btn.textContent = 'Confirm this time'; errEl.textContent = msg; errEl.hidden = false; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.date) || v.start == null) return fail('A day and a start time.');
+    if (v.date < todayStr()) return fail('That day has already passed.');
+    errEl.hidden = true; btn.disabled = true; btn.textContent = 'Confirming';
+    post({ op: 'approve', bookingId: r.id, date: v.date, start: v.start, force: !!force }).then(function (res) {
+      if (res.conflict) {
+        show('<h1>That time is taken</h1><p>' + esc(res.error) + '</p><p class="muted">Confirming ' + esc(first) + ' anyway puts both on your calendar at once.</p><div class="row"><button class="btn ghost" id="rtAny">Confirm it anyway</button><button class="btn quiet" id="rtChange">Change the time</button></div>');
+        document.getElementById('rtAny').addEventListener('click', function () { retimeScreen(r, v); setTimeout(function () { go(true); }, 30); });
+        document.getElementById('rtChange').addEventListener('click', function () { retimeScreen(r, v); });
+        return;
+      }
+      if (!res.ok) return fail(res.error || 'Could not confirm it.');
+      requestsScreen('Confirmed ' + r.name + ' for ' + (res.when || prettyDate(v.date) + ', ' + hm12(v.start)) + '. It is on your calendar' + (res.emailFailed ? ', but their confirmation email could not be delivered. Text or call them.' : r.email ? ' and they have the confirmation.' : '. No email on file, so text them the time.'), !!res.emailFailed);
+    }).catch(function () { fail('Could not reach the engine.'); });
+  }
+  document.getElementById('rtGo').addEventListener('click', function () { go(false); });
 }
 function declineScreen(r) {
   show('<h1>Decline ' + esc(r.name.split(' ')[0]) + '?</h1><p class="muted">They get an email saying none of those times line up with a day you are in their area, and inviting them to send other days.</p>' +
