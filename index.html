@@ -319,7 +319,7 @@ function menuScreen(showFallback) {
   }); });
 }
 function pickType(t) {
-  S.type = t; S.day = null; S.win = null; S.choices = []; S.dayPage = 0; S.guests = 0;
+  S.type = t; S.backType = null; S.day = null; S.win = null; S.choices = []; S.dayPage = 0; S.guests = 0;
   if (t.mode === 'info' || t.mailIn) return go(function () { infoScreen(t); });
   if (preAsk(t)) return go(prepScreen);
   if (t.askGuests) return go(guestsScreen);
@@ -335,21 +335,36 @@ function prepScreen() {
   receipt(intentReceipt().concat([{ k: 'Zip', v: S.zip, back: zipScreen }, { k: 'Type', v: S.type.name, back: S.skippedMenu ? zipScreen : menuScreen }]));
   var t = S.type, qs2 = preQs(t), had = loadPre() || { knives: '', interests: [] }, html = '';
   qs2.forEach(function (q) {
-    if (q.id === 'knives') html += '<label for="pk">' + esc(q.q) + '</label><select id="pk"><option value="">Choose</option>' + q.opts.map(function (o) { return '<option' + (had.knives === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
+    if (q.id === 'knives') html += '<label for="pk">How many Cutco knives will I be sharpening?</label><select id="pk"><option value="">Choose</option>' + q.opts.map(function (o) { return '<option' + (had.knives === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + (shopType() ? '<option value="__none">I don\'t own any Cutco yet</option>' : '') + '</select><p class="muted small" style="margin-top:6px">I sharpen Cutco only.</p>';
     else html += '<label>' + esc(q.q) + '</label><div class="checks" id="pi">' + q.opts.map(function (o, i) { return '<label for="pi_' + i + '"><input type="checkbox" id="pi_' + i + '" value="' + esc(o) + '"' + ((had.interests || []).indexOf(o) >= 0 ? ' checked' : '') + '><span>' + esc(o) + '</span></label>'; }).join('') + '</div>';
   });
   if (t.askGuests) html += '<label for="guests">Will friends or neighbours bring their Cutco too?</label><select id="guests"><option value="0">Just us</option><option value="2">One or two</option><option value="4">Three to five</option><option value="6">Six or more</option></select>';
-  show('<h1>' + (qs2.length > 1 ? 'Two quick questions' : 'One quick question') + '</h1><p class="muted">So I set aside the right amount of time and bring what you want to see.</p>' + html +
+  show('<h1>' + (qs2.length > 1 ? 'Two quick questions' : 'One quick question') + '</h1><p class="muted">Your answers tell me how much time to set aside for you. Tick anything you\'re curious about. There\'s no obligation.</p>' + html +
     '<div class="row"><button class="btn" id="next">Show me days</button></div><p class="err" id="preErr" hidden></p>');
   if (t.askGuests) document.getElementById('guests').value = String(S.guests || 0);
   document.getElementById('next').addEventListener('click', function () {
-    var pk = document.getElementById('pk'), pi = document.getElementById('pi');
-    if (pk && !pk.value) { var e2 = document.getElementById('preErr'); e2.textContent = 'How many knives, roughly? That sets how much time I bring.'; e2.hidden = false; return; }
-    S.pre = { knives: pk ? pk.value : '', interests: pi ? Array.prototype.map.call(pi.querySelectorAll('input:checked'), function (c) { return c.value; }) : [] };
+    var pk = document.getElementById('pk'), pi = document.getElementById('pi'), e2 = document.getElementById('preErr');
+    var picked = pi ? Array.prototype.map.call(pi.querySelectorAll('input:checked'), function (c) { return c.value; }) : [];
+    if (pk && !pk.value) { e2.textContent = 'How many knives, roughly? That sets how much time I bring.'; e2.hidden = false; return; }
+    /* no Cutco yet: sharpening is for Cutco they own, so this becomes a shopping visit */
+    if (pk && pk.value === '__none') { S.pre = { knives: '', interests: picked.filter(function (x) { return x !== 'Sharpening'; }) }; try { sessionStorage.setItem('bk_pre', JSON.stringify(S.pre)); } catch (e) {} S.guests = 0; return go(noCutcoScreen); }
+    if (pi && !picked.length) { e2.textContent = 'Tick at least one box, even if it is only ' + (pi.querySelector('input').value) + '.'; e2.hidden = false; return; }
+    S.pre = { knives: pk ? pk.value : '', interests: picked };
     try { sessionStorage.setItem('bk_pre', JSON.stringify(S.pre)); } catch (e) {}
     S.guests = t.askGuests ? (parseInt(document.getElementById('guests').value, 10) || 0) : 0;
     go(loadDays);
   });
+}
+/* the visit type for someone with no Cutco to sharpen: sized by interests, with no knife question */
+function shopType() { return S.cfg.types.filter(function (t) { return t.mode === 'home' && preAsk(t) && !(t.questions || []).some(function (q) { return q.id === 'knives'; }) && (!S.type || t.id !== S.type.id); })[0] || null; }
+function noCutcoScreen() {
+  S.current = noCutcoScreen;
+  if (S.backType) { S.type = S.backType; S.backType = null; }   // came Back from the days: this is the sharpening visit again
+  var t = shopType(); if (!t) return go(loadDays);
+  receipt(intentReceipt().concat([{ k: 'Zip', v: S.zip, back: zipScreen }]));
+  show('<h1>Let\'s start with a look</h1><p>Sharpening visits are for Cutco you already own. A shopping visit is the better fit: I bring the pieces to your kitchen so you can feel the difference in your own hands.</p>' + (t.blurb ? '<p class="muted">' + esc(t.blurb) + '</p>' : '') +
+    '<div class="row"><button class="btn" id="ncGo">Show me days</button></div>');
+  document.getElementById('ncGo').addEventListener('click', function () { S.backType = S.type; S.type = t; S.menuItem = null; S.day = null; S.win = null; S.choices = []; S.dayPage = 0; go(loadDays); });
 }
 function preParams(o) { if (S.type && preAsk(S.type) && S.pre) { o.pre = 1; o.k = S.pre.knives; o.i = (S.pre.interests || []).join('|'); } return o; }
 function preBody(o) { if (S.type && preAsk(S.type) && S.pre) o.pre = { knives: S.pre.knives, interests: S.pre.interests || [] }; return o; }
@@ -551,12 +566,19 @@ function doneScreen(res, name) {
   if (res.requested) { show('<h1>Got it, ' + esc(name.split(' ')[0]) + '</h1><p>I will confirm one of your options within ' + res.confirmWithinDays + ' days' + (S.gaveEmail ? ', by email' : ', by text') + '. If another day would suit you better in the meantime, just text me.</p><div class="row"><a class="btn" href="sms:1' + digits(S.cfg.phone) + '">Text Carlo</a><button class="btn quiet" id="again">Book another time</button></div>', { noBack: true }); return wireAgain(); }
   var ics = makeIcs(res);
   show('<h1>You\'re on my calendar</h1><p class="ok">' + esc(res.when) + '</p><p>' + esc(res.where || '') + (res.findMe ? '<br>' + esc(res.findMe) : '') + '</p>' +
-    (S.type.confirm ? '<div class="note">' + esc(S.type.confirm) + '</div>' : '') +
+    (S.type.confirm ? '<div class="note">' + esc(S.type.confirm) + '</div>' : '') + expectHtml() +
     (res.loom ? '<p><a href="' + esc(res.loom) + '" target="_blank" rel="noopener">Two minutes on what to expect</a></p>' : '') +
     '<p class="muted small">' + (S.gaveEmail ? 'A confirmation is on its way to your email, with a calendar file attached. ' : 'You did not leave an email, so save this screen or add it to your calendar below. ') + 'If something changes, text me and we\'ll sort it.</p>' +
     '<div class="row">' + (res.directions ? '<a class="btn" href="' + esc(res.directions) + '" target="_blank" rel="noopener">Get directions</a>' : '') + (res.zoom ? '<a class="btn" href="' + esc(res.zoom) + '" target="_blank" rel="noopener">Join the Zoom</a>' : '') + '<a class="btn ghost" download="carlo.ics" href="' + ics + '">Add to my calendar</a><a class="btn quiet" href="sms:1' + digits(S.cfg.phone) + '">Text Carlo</a></div>' +
     '<div class="row" style="margin-top:22px"><button class="btn quiet" id="again">Book another time</button></div>', { noBack: true });
   wireAgain();
+}
+/* v2.3: how the visit will go, said once the time is theirs */
+function expectHtml() {
+  var t = S.type; if (!t || t.mode !== 'home' || !preAsk(t) || !(t.questions || []).some(function (q) { return q.id === 'knives'; })) return '';
+  return '<h2 style="font-size:19px;margin:20px 0 6px">What to expect</h2>' +
+    '<p>We\'ll start in your kitchen. I\'ll inspect and sharpen your Cutco right there on the counter, and show you what each piece does best. If I see something that would round out your set, I\'ll suggest it.</p>' +
+    '<p>I\'m not paid for the sharpening. All I ask is that you look through the catalog while I work and see what\'s new. There\'s no obligation and no expectation either way. If something catches your eye, I\'ll show you how to get the best price while I\'m there.</p>';
 }
 function wireAgain() { var a = document.getElementById('again'); if (a) a.addEventListener('click', function () { S.zip = ''; typeScreen(); }); }
 function makeIcs(res) {
