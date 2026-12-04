@@ -284,7 +284,7 @@ function zipScreen() {
 function loadMenu() {
   receipt(intentReceipt().concat([{ k: 'Zip', v: S.zip, back: zipScreen }]));
   loading('Checking my calendar around ' + S.zip);
-  api('menu', { group: S.intent.id, zip: S.zip }).then(function (res) {
+  api('menu', { group: S.intent.id, zip: S.zip, v: 3 }).then(function (res) {
     if (!res.ok) return fail(res.error === 'zip not found' ? 'I could not find that zip. Check it and try again.' : 'Could not read the calendar: ' + (res.error || ''), res.error === 'zip not found' ? zipScreen : loadMenu);
     S.menu = res; S.current = zipScreen;
     /* arrived on a link for one kind of visit: go straight to it when this zip can have it */
@@ -321,9 +321,38 @@ function menuScreen(showFallback) {
 function pickType(t) {
   S.type = t; S.day = null; S.win = null; S.choices = []; S.dayPage = 0; S.guests = 0;
   if (t.mode === 'info' || t.mailIn) return go(function () { infoScreen(t); });
+  if (preAsk(t)) return go(prepScreen);
   if (t.askGuests) return go(guestsScreen);
   useMenuDays();
 }
+/* v2.3: for a home visit, how many knives and what they would like to see are asked BEFORE any time is
+   shown, because the answers set how long the visit runs. One short screen; the form does not ask again. */
+function preAsk(t) { return !!(t && S.cfg && S.cfg.preAsk && S.cfg.preAsk.indexOf(t.id) >= 0 && preQs(t).length); }
+function preQs(t) { return (t.questions || []).filter(function (q) { return q.id === 'knives' || q.id === 'interests'; }); }
+function loadPre() { if (S.pre) return S.pre; try { S.pre = JSON.parse(sessionStorage.getItem('bk_pre') || 'null'); } catch (e) { S.pre = null; } return S.pre; }
+function prepScreen() {
+  S.current = prepScreen;
+  receipt(intentReceipt().concat([{ k: 'Zip', v: S.zip, back: zipScreen }, { k: 'Type', v: S.type.name, back: S.skippedMenu ? zipScreen : menuScreen }]));
+  var t = S.type, qs2 = preQs(t), had = loadPre() || { knives: '', interests: [] }, html = '';
+  qs2.forEach(function (q) {
+    if (q.id === 'knives') html += '<label for="pk">' + esc(q.q) + '</label><select id="pk"><option value="">Choose</option>' + q.opts.map(function (o) { return '<option' + (had.knives === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
+    else html += '<label>' + esc(q.q) + '</label><div class="checks" id="pi">' + q.opts.map(function (o, i) { return '<label for="pi_' + i + '"><input type="checkbox" id="pi_' + i + '" value="' + esc(o) + '"' + ((had.interests || []).indexOf(o) >= 0 ? ' checked' : '') + '><span>' + esc(o) + '</span></label>'; }).join('') + '</div>';
+  });
+  if (t.askGuests) html += '<label for="guests">Will friends or neighbours bring their Cutco too?</label><select id="guests"><option value="0">Just us</option><option value="2">One or two</option><option value="4">Three to five</option><option value="6">Six or more</option></select>';
+  show('<h1>' + (qs2.length > 1 ? 'Two quick questions' : 'One quick question') + '</h1><p class="muted">So I set aside the right amount of time and bring what you want to see.</p>' + html +
+    '<div class="row"><button class="btn" id="next">Show me days</button></div><p class="err" id="preErr" hidden></p>');
+  if (t.askGuests) document.getElementById('guests').value = String(S.guests || 0);
+  document.getElementById('next').addEventListener('click', function () {
+    var pk = document.getElementById('pk'), pi = document.getElementById('pi');
+    if (pk && !pk.value) { var e2 = document.getElementById('preErr'); e2.textContent = 'How many knives, roughly? That sets how much time I bring.'; e2.hidden = false; return; }
+    S.pre = { knives: pk ? pk.value : '', interests: pi ? Array.prototype.map.call(pi.querySelectorAll('input:checked'), function (c) { return c.value; }) : [] };
+    try { sessionStorage.setItem('bk_pre', JSON.stringify(S.pre)); } catch (e) {}
+    S.guests = t.askGuests ? (parseInt(document.getElementById('guests').value, 10) || 0) : 0;
+    go(loadDays);
+  });
+}
+function preParams(o) { if (S.type && preAsk(S.type) && S.pre) { o.pre = 1; o.k = S.pre.knives; o.i = (S.pre.interests || []).join('|'); } return o; }
+function preBody(o) { if (S.type && preAsk(S.type) && S.pre) o.pre = { knives: S.pre.knives, interests: S.pre.interests || [] }; return o; }
 function useMenuDays() {
   var m = S.menuItem && S.menuItem.type === S.type.id ? S.menuItem : null;
   if (m && m.days && !S.guests) { S.days = m.days; S.far = !!m.far; S.confirmWithinDays = m.confirmWithinDays || 3; S.dayPage = 0; if (S.eventFilter) { var f = S.days.filter(function (d) { return d.eventId === S.eventFilter; }); if (f.length) S.days = f; else S.evGone = true; } return go(daysScreen); }
@@ -361,12 +390,13 @@ function baseReceipt() {
   var r = intentReceipt();
   r.push({ k: 'Zip', v: S.zip, back: zipScreen });
   r.push({ k: 'Type', v: S.type.name + (S.guests ? ', plus ' + S.guests + ' guests' : ''), back: S.skippedMenu ? zipScreen : menuScreen });
+  if (preAsk(S.type) && S.pre) { var ni = (S.pre.interests || []).length; r.push({ k: 'Visit', v: [S.pre.knives ? S.pre.knives + ' knives' : '', ni ? ni + (ni === 1 ? ' thing to see' : ' things to see') : ''].filter(String).join(', ') || 'Your answers', back: prepScreen }); }
   return r;
 }
 function loadDays() {
   receipt(baseReceipt());
   loading(S.type.mode === 'home' ? 'Sizing the visit and checking the drive to ' + S.zip : 'Checking my calendar');
-  api('days', { type: S.type.id, zip: S.zip, guests: S.guests }).then(function (res) {
+  api('days', preParams({ type: S.type.id, zip: S.zip, guests: S.guests })).then(function (res) {
     if (!res.ok) return fail(res.error === 'zip not found' ? 'I could not find that zip. Check it and try again.' : 'Could not read the calendar: ' + (res.error || ''), res.error === 'zip not found' ? zipScreen : loadDays);
     if (res.noVisit && S.intent) { S.type = null; S.menuItem = null; return loadMenu(); }   // no visits for this zip: show what is open instead
     S.days = res.days || []; S.far = !!res.far; S.confirmWithinDays = res.confirmWithinDays || 3; S.dayPage = 0;
@@ -438,11 +468,12 @@ function holdAndForm() {
   var r = baseReceipt(); if (!S.far) r.push({ k: 'When', v: S.day.label + ', ' + S.win.label.replace(/^around /, ''), back: windowsScreen }); else S.choices.forEach(function (c, i) { r.push({ k: 'Option ' + 'ABC'.charAt(i), v: c.label }); }); receipt(r);
   releaseHold();
   loading(S.far ? 'Saving your options' : 'Holding that time for you');
-  post('hold', { type: S.type.id, zip: S.zip, date: S.day.date, start: S.win.s, guests: S.guests, campaign: campaign }).then(function (res) {
+  post('hold', preBody({ type: S.type.id, zip: S.zip, date: S.day.date, start: S.win.s, guests: S.guests, campaign: campaign })).then(function (res) {
     if (!res.ok) {
       if (res.taken) return timeGone(res, 'Someone grabbed that time a moment ago.');
       return fail(res.error || 'Could not hold that time.', windowsScreen);
     }
+    if (res.minutes) S.type.totalMinutes = res.minutes;
     S.hold = res; S.current = formScreen; formScreen();   // Back from the form returns to the times, never re-holds
   }).catch(function () { fail('Could not reach the calendar right now.', holdAndForm); });
 }
@@ -461,9 +492,10 @@ function timeGone(res, lead) {
 }
 function formScreen() {
   S.current = formScreen;
-  var t = S.type, qsHtml = '';
+  var t = S.type, qsHtml = '', asked = preAsk(t) && S.pre;
   (t.questions || []).forEach(function (q) {
     var id = 'q_' + q.id;
+    if (asked && (q.id === 'knives' || q.id === 'interests')) return;
     if (q.type === 'multi') qsHtml += '<label>' + esc(q.q) + '</label><div class="checks" data-multi="' + esc(q.id) + '">' + q.opts.map(function (o, i) { return '<label for="' + id + '_' + i + '"><input type="checkbox" id="' + id + '_' + i + '" value="' + esc(o) + '"><span>' + esc(o) + '</span></label>'; }).join('') + '</div>';
     else if (q.opts) qsHtml += '<label for="' + id + '">' + esc(q.q) + '</label><select id="' + id + '" data-q="' + esc(q.id) + '"><option value="">Choose</option>' + q.opts.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') + '</select>';
     else qsHtml += '<label for="' + id + '">' + esc(q.q) + (q.optional ? ' <span class="small">(optional)</span>' : '') + '</label><input id="' + id + '" data-q="' + esc(q.id) + '">';
@@ -498,6 +530,7 @@ function formScreen() {
     var answers = {};
     Array.prototype.forEach.call(document.querySelectorAll('[data-q]'), function (q) { if (q.value) answers[q.getAttribute('data-q')] = q.value; });
     Array.prototype.forEach.call(document.querySelectorAll('[data-multi]'), function (g) { var picked = Array.prototype.map.call(g.querySelectorAll('input:checked'), function (c) { return c.value; }); if (picked.length) answers[g.getAttribute('data-multi')] = picked.join(', '); });
+    if (asked) { if (S.pre.knives) answers.knives = S.pre.knives; if ((S.pre.interests || []).length) answers.interests = S.pre.interests.join(', '); }
     S.gaveEmail = !!email;
     var btn = document.getElementById('book'); btn.disabled = true; btn.textContent = 'Booking';
     post('book', { bookingId: S.hold.bookingId, name: name, phone: phone, email: email, address: address, answers: answers, choices: S.far ? S.choices.map(function (c) { return { date: c.date, s: c.s }; }) : [], campaign: campaign }).then(function (res) {
@@ -548,7 +581,7 @@ function noneScreen(exhausted) {
     if (!name || phone.length !== 10) return rerr('Your name and a 10-digit mobile number.');
     if (rmail) { var rs = emailFix(rmail); if (rs && S.emailAsked !== rmail) { S.emailAsked = rs; document.getElementById('remail').value = rs; return rerr('I changed your email to ' + rs + '. If that is right, tap the button again. If not, fix it first.'); } if (!emailOk(rmail)) return rerr('That email does not look right. Check it, or leave it blank.'); }
     sendBtn.disabled = true; sendBtn.textContent = 'Sending';
-    post('request', { name: name, phone: phone, email: rmail, zip: S.zip, type: S.type ? S.type.id : (S.intent ? S.intent.id : ''), wanted: S.type ? S.type.name : (S.intent ? S.intent.t : ''), when: document.getElementById('rwhen').value.trim(), campaign: campaign }).then(function (res) {
+    post('request', preBody({ name: name, phone: phone, email: rmail, zip: S.zip, type: S.type ? S.type.id : (S.intent ? S.intent.id : ''), wanted: S.type ? S.type.name : (S.intent ? S.intent.t : ''), when: document.getElementById('rwhen').value.trim(), campaign: campaign })).then(function (res) {
       if (!res.ok) return rerr(res.error || 'Could not send that. Try once more, or text me.');
       receipt([]); stack = []; show('<h1>Thanks, ' + esc(name.split(' ')[0]) + '</h1><p>I have your number and I will text you with a time.</p><div class="row"><button class="btn quiet" id="again">Book something else</button></div>', { noBack: true }); wireAgain();
     }).catch(function () { rerr('I could not reach the calendar just now. Try once more, or text me.'); });
