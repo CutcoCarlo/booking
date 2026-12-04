@@ -367,7 +367,7 @@ function rulesScreen(saved) {
         '<div class="note" id="rEx2"></div>' : '') +
       (r.commutePM ? h2('Bridges, direction and traffic') + '<p class="muted">How a day may move around the bay, and how traffic is counted.</p>' +
         '<label class="check"><input type="checkbox" id="rDir"' + (r.smartDirection ? ' checked' : '') + '> Follow my bridge and direction rules</label>' +
-        '<p class="muted small">Bridges only in the free direction: east across the bay, north over the Golden Gate, never back the same day. No eastbound bridge and no East Bay into Tri-Valley during the afternoon commute. No Tri-Valley down to the East Bay during the morning commute. No doubling back once the day has turned for home. Visits you place yourself are never refused.</p>' +
+        '<p class="muted small">Bridges only in the free direction: east across the bay, north over the Golden Gate, never back the same day. No eastbound bridge and no East Bay into Tri-Valley when that drive would start inside the afternoon commute hours. No Tri-Valley down to the East Bay when it would start inside the morning commute hours. A drive that sets off before those hours is fine. No doubling back once the day has turned for home. Visits you place yourself are never refused.</p>' +
         '<label for="rcp">Afternoon commute hours</label><input id="rcp" value="' + esc(r.commutePM) + '">' +
         '<label for="rca">Morning commute hours</label><input id="rca" value="' + esc(r.commuteAM) + '">' +
         '<div class="two">' + num('rbt', 'Doubling back allowed, minutes', r.backtrackMin) + '<div></div></div>' +
