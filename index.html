@@ -6,87 +6,126 @@
 <title>Book a time with Carlo</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="Pick a time for free Cutco sharpening, a visit, or a quick call with Carlo Cipollina.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#F5F5F7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <style>
+  /* v2.5 look: one accent, calm neutrals, white cards on a soft ground, the phone's own typeface.
+     Layout is a single column of grouped cards with one full-width main action per screen. */
   :root {
-    --paper: #FBFAF7; --ink: #1F2A33; --ink-2: #5A6670; --mist: #E7E4DC; --walnut: #5B3A21; --walnut-2: #7A5234;
-    --steel: #2E6F8E; --steel-wash: #E6F0F5; --ok: #2F6B3A; --warn: #8A4B12; --on-walnut: #FFFFFF;
-    --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", system-ui, sans-serif;
-    --body: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    --r: 10px;
+    --bg: #F5F5F7; --card: #FFFFFF; --ink: #1D1D1F; --ink-2: #6E6E73; --line: #E3E3E8; --fill: #E9E9ED;
+    --accent: #1D4ED8; --accent-2: #1E40AF; --on-accent: #FFFFFF; --tint: #EEF3FE;
+    --ok: #1E7A3C; --ok-tint: #E6F2E9; --warn: #B3471D;
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --r-card: 18px; --r-ctl: 14px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 6px 20px rgba(0,0,0,.05);
+    /* the names the page was first written with */
+    --paper: var(--bg); --mist: var(--line); --walnut: var(--accent); --walnut-2: var(--accent-2); --steel: var(--accent); --steel-wash: var(--tint); --on-walnut: var(--on-accent); --display: var(--font); --body: var(--font); --r: var(--r-ctl);
   }
-  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --paper: #15191D; --ink: #ECE9E1; --ink-2: #A9B1B8; --mist: #2A3138; --walnut: #B98A62; --walnut-2: #D1A57E; --steel: #7FB3CC; --steel-wash: #1E2A33; --ok: #8CCB97; --warn: #E0A463; --on-walnut: #15191D; } }
-  :root[data-theme="dark"] { color-scheme: dark; --paper: #15191D; --ink: #ECE9E1; --ink-2: #A9B1B8; --mist: #2A3138; --walnut: #B98A62; --walnut-2: #D1A57E; --steel: #7FB3CC; --steel-wash: #1E2A33; --ok: #8CCB97; --warn: #E0A463; --on-walnut: #15191D; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(--body); font-size: 17px; line-height: 1.5; -webkit-text-size-adjust: 100%; }
-  main { max-width: 520px; margin: 0 auto; padding-block: 20px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
-  header .who { font-family: var(--display); font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
-  header .phone a { color: var(--ink-2); text-decoration: none; font-size: 15px; }
-  h1 { font-family: var(--display); font-weight: 700; font-size: clamp(28px, 7vw, 36px); line-height: 1.08; letter-spacing: -0.02em; margin: 6px 0 10px; }
-  h2 { font-family: var(--display); font-weight: 700; font-size: 24px; line-height: 1.15; letter-spacing: -0.015em; margin: 4px 0 8px; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { color-scheme: dark; --bg: #000000; --card: #1C1C1E; --ink: #F5F5F7; --ink-2: #98989D; --line: #38383A; --fill: #2C2C2E; --accent: #5E9BFF; --accent-2: #7FB0FF; --on-accent: #06122B; --tint: #111C33; --ok: #5CCB7A; --ok-tint: #17301E; --warn: #FF9F6B; --shadow: none; } }
+  :root[data-theme="dark"] { color-scheme: dark; --bg: #000000; --card: #1C1C1E; --ink: #F5F5F7; --ink-2: #98989D; --line: #38383A; --fill: #2C2C2E; --accent: #5E9BFF; --accent-2: #7FB0FF; --on-accent: #06122B; --tint: #111C33; --ok: #5CCB7A; --ok-tint: #17301E; --warn: #FF9F6B; --shadow: none; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 17px; line-height: 1.47; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased; }
+  main { max-width: 520px; margin: 0 auto; padding-block: 18px 56px; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  header .who { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17px; letter-spacing: -0.01em; line-height: 1.2; }
+  header .who small { display: block; font-weight: 400; font-size: 13px; color: var(--ink-2); letter-spacing: 0; }
+  .me { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: none; box-shadow: 0 0 0 1px var(--line); }
+  header .phone a { color: var(--accent); text-decoration: none; font-size: 15px; font-weight: 600; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; display: inline-block; white-space: nowrap; }
+  h1 { font-weight: 700; font-size: clamp(30px, 8vw, 34px); line-height: 1.1; letter-spacing: -0.022em; margin: 4px 0 10px; text-wrap: balance; }
+  h2 { font-weight: 700; font-size: 22px; line-height: 1.2; letter-spacing: -0.015em; margin: 4px 0 8px; }
   p { margin: 0 0 12px; max-width: 60ch; }
   .muted { color: var(--ink-2); }
   .small { font-size: 15px; }
+  #screen > div { animation: rise .22s ease-out both; }
+  @keyframes rise { from { opacity: .4; transform: translateY(6px); } }
+  @media (prefers-reduced-motion: reduce) { #screen > div { animation: none; } }
+
+  /* three steps */
+  .stepbar { display: flex; gap: 6px; margin: 0 0 18px; font-size: 12px; color: var(--ink-2); }
+  .stepbar span { flex: 1; padding-top: 8px; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stepbar span::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 4px; border-radius: 4px; background: var(--fill); }
+  .stepbar span.did::before { background: var(--accent); opacity: .45; }
+  .stepbar span.on::before { background: var(--accent); }
+  .stepbar span.on { color: var(--ink); font-weight: 600; }
 
   /* the receipt: every decision so far, tappable to go back */
-  .receipt { border-left: 3px solid var(--walnut); padding-left: 12px; margin: 0 0 20px; display: flex; flex-direction: column; gap: 2px; }
-  .receipt button { all: unset; cursor: pointer; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--mist); font-size: 15px; }
+  .receipt { background: var(--card); border-radius: var(--r-card); box-shadow: var(--shadow); padding: 4px 16px; margin: 0 0 22px; display: flex; flex-direction: column; }
+  .receipt button { all: unset; cursor: pointer; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
   .receipt button:last-child { border-bottom: 0; }
-  .receipt button span.k { color: var(--ink-2); }
-  .receipt button span.v { font-weight: 600; text-align: right; }
-  .receipt button span.c { color: var(--steel); font-size: 14px; white-space: nowrap; }
-  .receipt button:focus-visible { outline: 3px solid var(--steel); outline-offset: 2px; border-radius: 4px; }
+  .receipt button span.k { color: var(--ink-2); flex: none; }
+  .receipt button span.v { font-weight: 600; text-align: right; flex: 1; }
+  .receipt button span.c { color: var(--accent); font-size: 14px; white-space: nowrap; }
+  .receipt button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .receipt[hidden], .stepbar[hidden], .receipt .rlist[hidden] { display: none; }
+  .receipt .rsum { border-bottom: 0; }
+  .receipt .rsum span.v { font-weight: 500; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .receipt .rlist { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
 
-  /* choices: the two big options */
-  .choices { display: grid; gap: 10px; margin: 14px 0; }
-  .choice { all: unset; display: block; cursor: pointer; border: 1.5px solid var(--mist); border-radius: var(--r); padding: 14px 16px; background: transparent; }
-  .choice:hover { border-color: var(--ink-2); }
-  .choice:focus-visible { outline: 3px solid var(--steel); outline-offset: 2px; }
-  .choice .t { font-family: var(--display); font-weight: 700; font-size: 20px; line-height: 1.2; letter-spacing: -0.01em; }
+  /* choices: each one a card you tap */
+  .choices { display: grid; gap: 12px; margin: 16px 0; }
+  .choice { all: unset; display: block; cursor: pointer; position: relative; background: var(--card); border: 1px solid transparent; border-radius: var(--r-card); box-shadow: var(--shadow); padding: 16px 44px 16px 18px; transition: transform .12s ease, border-color .12s ease; }
+  .choice::after { content: ""; position: absolute; right: 18px; top: 50%; width: 9px; height: 9px; border-right: 2px solid var(--ink-2); border-top: 2px solid var(--ink-2); transform: translateY(-50%) rotate(45deg); opacity: .55; }
+  .choice:hover { border-color: var(--line); }
+  .choice:active { transform: scale(.985); }
+  .choice:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .choice .t { font-weight: 700; font-size: 19px; line-height: 1.25; letter-spacing: -0.012em; }
   .choice .d { color: var(--ink-2); font-size: 15px; margin-top: 4px; }
-  .choice .hint { color: var(--ok); font-size: 14px; margin-top: 6px; font-weight: 600; }
-  .choice.sel { border-color: var(--walnut); box-shadow: inset 0 0 0 1px var(--walnut); }
+  .choice .hint { display: inline-block; color: var(--ok); background: var(--ok-tint); font-size: 13px; margin-top: 8px; font-weight: 600; border-radius: 999px; padding: 3px 10px; }
+  .choice.sel { border-color: var(--accent); }
+  .eyebrow { color: var(--accent); font-weight: 700; font-size: 15px; letter-spacing: -0.005em; margin: 0 0 2px; }
+  .choice.door { display: flex; align-items: center; gap: 14px; }
+  .choice.door .tx { display: block; min-width: 0; }
+  .ic { flex: none; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: #FFFFFF; }
+  .ic-gifts { background: #EA580C; } .ic-shop { background: #1D4ED8; } .ic-sharpen { background: #0D9488; }
+  /* the first screen opens with a blue welcome card */
+  .hello { background: var(--accent); border-radius: 22px; padding: 22px 20px 18px; margin: 0 0 4px; }
+  .hello h1 { color: var(--on-accent); margin-top: 2px; }
+  .hello .eyebrow, .hello .muted { color: var(--on-accent); opacity: .86; }
+  .hello .muted { margin-bottom: 0; }
   .grid2 { grid-template-columns: 1fr 1fr; }
   .grid2 .choice .t { font-size: 18px; }
-  .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin: 14px 0; }
-  .slots .choice { padding: 12px 10px; text-align: center; }
-  .slots .choice .t { font-size: 17px; }
+  .slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin: 16px 0; }
+  .slots .choice { padding: 13px 8px; text-align: center; border-radius: 999px; }
+  .slots .choice::after { display: none; }
+  .slots .choice .t { font-size: 16px; font-weight: 600; }
 
-  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0 0; }
-  .btn { display: inline-block; font-family: var(--display); font-weight: 700; font-size: 17px; letter-spacing: -0.005em; line-height: 1.2; text-decoration: none; border: 1.5px solid var(--walnut); border-radius: var(--r); padding: 12px 18px; cursor: pointer; background: var(--walnut); color: var(--on-walnut); }
-  .btn:hover { background: var(--walnut-2); border-color: var(--walnut-2); }
-  .btn:focus-visible { outline: 3px solid var(--steel); outline-offset: 2px; }
-  .btn.ghost { background: transparent; border-color: var(--ink-2); color: var(--ink); }
-  .btn.ghost:hover { background: var(--steel-wash); border-color: var(--ink); }
-  .btn.quiet { background: transparent; border-color: transparent; color: var(--steel); padding-left: 8px; padding-right: 8px; text-decoration: underline; text-underline-offset: 3px; }
-  .btn.quiet:hover { background: var(--steel-wash); }
+  /* one main action a screen: full width; the rest is quiet */
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 14px 0 0; }
+  .btn { flex: 1 1 100%; display: block; text-align: center; font-family: var(--font); font-weight: 600; font-size: 17px; letter-spacing: -0.01em; line-height: 1.2; text-decoration: none; border: 0; border-radius: 999px; padding: 16px 20px; min-height: 52px; cursor: pointer; background: var(--accent); color: var(--on-accent); transition: transform .12s ease, background .12s ease; }
+  .btn:hover { background: var(--accent-2); }
+  .btn:active { transform: scale(.985); }
+  .btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .btn.ghost { background: var(--fill); color: var(--ink); }
+  .btn.ghost:hover { background: var(--line); }
+  .btn.quiet { flex: 1 1 auto; background: transparent; color: var(--accent); padding: 12px 8px; min-height: 44px; font-weight: 600; }
+  .btn.quiet:hover { background: var(--tint); }
   .btn[disabled] { opacity: .5; cursor: default; }
 
-  label { display: block; font-size: 15px; color: var(--ink-2); margin: 12px 0 4px; }
-  input, select, textarea { width: 100%; font: inherit; color: var(--ink); background: transparent; border: 1.5px solid var(--mist); border-radius: 8px; padding: 11px 12px; }
-  input:focus, select:focus, textarea:focus { outline: 3px solid var(--steel); outline-offset: 1px; border-color: var(--steel); }
-  .note { background: var(--steel-wash); border-radius: var(--r); padding: 12px 14px; margin: 14px 0; font-size: 15px; }
-  .hold { font-size: 14px; color: var(--ink-2); margin-top: 6px; }
+  label { display: block; font-size: 15px; font-weight: 600; color: var(--ink); margin: 16px 0 6px; }
+  input, select, textarea { width: 100%; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 14px 14px; min-height: 52px; }
+  select { -webkit-appearance: none; appearance: none; padding-right: 40px; background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%), linear-gradient(135deg, var(--ink-2) 50%, transparent 50%); background-position: calc(100% - 22px) 23px, calc(100% - 16px) 23px; background-size: 6px 6px, 6px 6px; background-repeat: no-repeat; }
+  input:focus, select:focus, textarea:focus { outline: 3px solid var(--tint); outline-offset: 0; border-color: var(--accent); }
+  .note { background: var(--tint); border-radius: var(--r-ctl); padding: 14px 16px; margin: 16px 0; font-size: 15px; }
+  .note label:first-of-type { margin-top: 12px; }
+  .hold { display: inline-block; font-size: 13px; font-weight: 600; color: var(--ok); background: var(--ok-tint); border-radius: 999px; padding: 4px 12px; margin: 2px 0 4px; }
   .err { color: var(--warn); font-weight: 600; margin: 10px 0; }
   .ok { color: var(--ok); font-weight: 600; }
-  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--mist); border-top-color: var(--steel); border-radius: 50%; animation: spin .9s linear infinite; vertical-align: -2px; margin-right: 8px; }
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid var(--fill); border-top-color: var(--accent); border-radius: 50%; animation: spin .9s linear infinite; vertical-align: -3px; margin-right: 10px; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
-  .loading { padding: 20px 0; color: var(--ink-2); }
+  .loading { padding: 28px 0; color: var(--ink-2); }
   .steps { padding-left: 22px; margin: 12px 0 6px; display: grid; gap: 10px; }
   .steps li { padding-left: 4px; }
-  .steps li::marker { font-family: var(--display); font-weight: 700; color: var(--walnut); }
-  .stepbar { display: flex; gap: 6px; margin: 0 0 16px; font-size: 13px; color: var(--ink-2); }
-  .stepbar span { flex: 1; padding-top: 6px; border-top: 3px solid var(--mist); }
-  .stepbar span.did { border-top-color: var(--walnut-2); }
-  .stepbar span.on { border-top-color: var(--walnut); color: var(--ink); font-weight: 700; }
-  .backrow { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--mist); }
-  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 6px 0 4px; }
-  .checks label { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--ink); font-size: 15px; cursor: pointer; }
-  .checks input { width: 18px; height: 18px; margin: 2px 0 0; padding: 0; flex: none; accent-color: var(--walnut); }
-  footer { margin-top: 40px; color: var(--ink-2); font-size: 14px; }
+  .steps li::marker { font-weight: 700; color: var(--accent); }
+  .backrow { margin: -6px 0 6px -8px; }
+  .backrow .btn.quiet { flex: none; display: inline-block; padding: 8px; min-height: 0; font-size: 16px; }
+  .backrow .btn.quiet::before { content: ""; display: inline-block; width: 8px; height: 8px; border-left: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); margin-right: 6px; vertical-align: 1px; }
+  /* tick boxes as chips you tap */
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 4px; }
+  .checks label { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--ink); font-size: 15px; font-weight: 500; cursor: pointer; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px 12px; min-height: 48px; line-height: 1.25; }
+  .checks label:has(input:checked) { border-color: var(--accent); background: var(--tint); }
+  .checks input { width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
+  .check { font-weight: 500; }
+  footer { margin-top: 44px; color: var(--ink-2); font-size: 13px; text-align: center; }
   footer a { color: var(--ink); font-weight: 600; text-decoration: none; white-space: nowrap; }
   .demo { position: fixed; top: 0; right: 0; background: var(--warn); color: #fff; font-size: 12px; padding: 4px 10px; border-bottom-left-radius: 8px; font-weight: 700; }
 </style>
@@ -94,13 +133,13 @@
 <body>
 <main>
   <header>
-    <div class="who">Cutco Carlo</div>
+    <div class="who"><img class="me" src="carlo.jpg" alt="Carlo Cipollina" width="44" height="44"><span>Cutco Carlo<small>CutcoCarlo.com</small></span></div>
     <div class="phone"><a id="phone" href="tel:14152612099">415-261-2099</a></div>
   </header>
   <div id="steps" class="stepbar" hidden></div>
   <div id="receipt" class="receipt" hidden></div>
   <section id="screen" aria-live="polite"></section>
-  <footer>Carlo Cipollina, independent Cutco representative since 2008. Questions? Call or text me: <a id="footPhone" href="tel:14152612099">415-261-2099</a></footer>
+  <footer>Carlo Cipollina, independent Cutco representative since 2008. Questions? Call or text me: <a id="footPhone" href="tel:14152612099">415-261-2099</a><br><a href="https://www.cutcocarlo.com" target="_blank" rel="noopener">CutcoCarlo.com</a></footer>
 </main>
 <script>
 /* ════════════════════════════════════════════════════════════════
@@ -121,6 +160,11 @@ var S = { cfg: null, intent: null, menu: null, type: null, zip: '', guests: 0, d
 var $screen = document.getElementById('screen'), $receipt = document.getElementById('receipt');
 /* The three doors. Written to presuppose the good outcome (the gift lands,
    the set gets sharp, the order fits) without ever asking for the sale. */
+var DOOR_ICON = {
+  gifts: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16v9H4z"/><path d="M3 7h18v4H3z"/><path d="M12 7v13"/><path d="M12 7c-1.6-3.4-5.5-3-5-.8.4 1.300 3 .8 5 .8z"/><path d="M12 7c1.600-3.400 5.500-3 5-.8-.4 1.300-3 .8-5 .8z"/></svg>',
+  shop: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l1 12H5L6 8z"/><path d="M9 8V6.500a3 3 0 0 1 6 0V8"/></svg>',
+  sharpen: '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.500 14.500 19.500 4.500c1 4.500-1.500 8.500-6.500 11.500z"/><path d="M9.500 14.500 4.500 19.500"/><path d="M18.500 16.500v4M16.500 18.500h4"/></svg>'
+};
 var INTENTS = [
   { id: 'gifts',   t: 'Business Gifts',   d: 'Engraved Cutco for the clients, team and partners you want to keep close. Picture their reaction, then let\'s plan it.' },
   { id: 'shop',    t: 'Shop the Line',     d: 'Build the set, upgrade a piece, or catch the sale. See what you\'ll be reaching for every day.' },
@@ -171,10 +215,14 @@ function receipt(items) {
   $receipt.innerHTML = '';
   if (!items.length) { $receipt.hidden = true; return; }
   $receipt.hidden = false;
+  var open = !!S.receiptOpen, sum = el('<button type="button" class="rsum" aria-expanded="' + open + '"><span class="v">' + esc(items.map(function (it) { return it.v; }).join(' · ')) + '</span><span class="c">' + (open ? 'Done' : 'Edit') + '</span></button>');
+  var list = el('<div class="rlist"' + (open ? '' : ' hidden') + '></div>');
+  sum.addEventListener('click', function () { S.receiptOpen = !S.receiptOpen; list.hidden = !S.receiptOpen; sum.setAttribute('aria-expanded', String(S.receiptOpen)); sum.querySelector('.c').textContent = S.receiptOpen ? 'Done' : 'Edit'; });
+  $receipt.appendChild(sum); $receipt.appendChild(list);
   items.forEach(function (it) {
     var b = el('<button type="button"><span class="k">' + esc(it.k) + '</span><span class="v">' + esc(it.v) + '</span>' + (it.back ? '<span class="c">change</span>' : '') + '</button>');
-    if (it.back) b.addEventListener('click', function () { go(it.back); }); else b.disabled = true;
-    $receipt.appendChild(b);
+    if (it.back) b.addEventListener('click', function () { S.receiptOpen = false; go(it.back); }); else b.disabled = true;
+    list.appendChild(b);
   });
 }
 /* every screen is a function; go() remembers the one before it so Back can re-render it */
@@ -224,11 +272,8 @@ function emailFix(e) {
 }
 function show(html, opts) {
   $screen.innerHTML = '';
-  $screen.appendChild(el('<div>' + html + '</div>'));
-  if (!(opts && opts.noBack) && stack.length) {
-    var b = el('<div class="backrow"><button type="button" class="btn quiet" id="backBtn">Back</button></div>');
-    $screen.appendChild(b); document.getElementById('backBtn').addEventListener('click', back);
-  }
+  $screen.appendChild(el('<div>' + ((!(opts && opts.noBack) && stack.length) ? '<div class="backrow"><button type="button" class="btn quiet" id="backBtn">Back</button></div>' : '') + html + '</div>'));
+  var bb = document.getElementById('backBtn'); if (bb) bb.addEventListener('click', back);
   drawSteps();
   window.scrollTo({ top: 0 });
 }
@@ -278,8 +323,8 @@ function typeScreen() {
   releaseHold();
   S.type = null; S.intent = null; S.menu = null; S.day = null; S.win = null; S.choices = []; stack = []; S.current = typeScreen;
   receipt([]);
-  var html = '<h1>What can I do for you?</h1><p class="muted">Pick one, add your zip, choose a time. It takes about two minutes.</p><div class="choices">' + INTENTS.map(function (i) {
-    return '<button class="choice" data-intent="' + i.id + '"><div class="t">' + esc(i.t) + '</div><div class="d">' + esc(i.d) + '</div></button>';
+  var html = '<div class="hello"><p class="eyebrow">Hi, I\'m Carlo.</p><h1>What can I do for you?</h1><p class="muted">Pick one, add your zip, choose a time. It takes about two minutes.</p></div><div class="choices">' + INTENTS.map(function (i) {
+    return '<button class="choice door" data-intent="' + i.id + '"><span class="ic ic-' + i.id + '" aria-hidden="true">' + DOOR_ICON[i.id] + '</span><span class="tx"><div class="t">' + esc(i.t) + '</div><div class="d">' + esc(i.d) + '</div></span></button>';
   }).join('') + '</div>';
   show(html, { noBack: true });
   Array.prototype.forEach.call(document.querySelectorAll('[data-intent]'), function (b) { b.addEventListener('click', function () { pickIntent(INTENTS.filter(function (i) { return i.id === b.getAttribute('data-intent'); })[0]); }); });
@@ -502,7 +547,7 @@ function windowsScreen() {
   var h = isEvent ? 'Pick a slot' : S.winPage === 0 ? (per > 2 ? 'Which time works best for you?' : 'Which time suits you?') : 'Or one of these?';
   var sub = S.type.mode === 'home' ? '<p class="muted small">I usually arrive within 20 minutes either side of the time, so the window is the promise and the time is the plan.</p>' : S.type.mode === 'venue' ? '<p class="muted small">' + esc(S.day.address || '') + (S.day.venue ? ', hosted at ' + esc(S.day.venue) : '') + (S.day.findMe ? '. ' + esc(S.day.findMe) : '') + '</p>' : '<p class="muted small">Times are Pacific time.</p>';
   if (S.wentNote) { sub = '<div class="note">' + esc(S.wentNote) + '</div>' + sub; S.wentNote = ''; }
-  show('<h1>' + esc(h) + '</h1>' + sub + '<div class="' + (isEvent ? 'slots' : 'choices') + '">' + page.map(function (w, i) {
+  show('<p class="eyebrow">' + esc(S.day.label) + '</p><h1>' + esc(h) + '</h1>' + sub + '<div class="' + (isEvent ? 'slots' : 'choices') + '">' + page.map(function (w, i) {
     return '<button class="choice" data-w="' + i + '"><div class="t">' + esc(isEvent ? hm12(w.s) : w.label.replace(/^around /, '').replace(/ \(.*$/, '')) + '</div>' + (!isEvent && S.type.mode === 'home' ? '<div class="d">' + esc(w.label.replace(/^.*\((.*)\)$/, '$1')) + '</div>' : '') + '</button>';
   }).join('') + '</div><div class="row">' + (!isEvent && all.length > (S.winPage + 1) * per ? '<button class="btn ghost" id="more">' + (per > 2 ? 'None of these work, show more' : 'Neither works, show two more') + '</button>' : '<button class="btn ghost" id="otherday">' + (S.daysTried + 1 >= (S.cfg.daysBeforeCallback || 2) ? 'None of these work' : 'None of these work, try another day') + '</button>') + '</div>');
   Array.prototype.forEach.call(document.querySelectorAll('[data-w]'), function (b) { b.addEventListener('click', function () { S.win = page[parseInt(b.getAttribute('data-w'), 10)]; S.far ? go(farChoice) : go(holdAndForm); }); });
