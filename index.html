@@ -431,7 +431,7 @@ function noCutcoScreen() {
   if (S.backType) { S.type = S.backType; S.backType = null; }   // came Back from the days: this is the sharpening visit again
   var t = shopType(); if (!t) return go(loadDays);
   receipt(intentReceipt().concat([{ k: 'Zip', v: S.zip, back: zipScreen }]));
-  show('<h1>Let\'s start with a look</h1><p>Sharpening visits are for Cutco you already own. A shopping visit is the better fit: I bring the pieces to your kitchen so you can feel the difference in your own hands.</p>' + (t.blurb ? '<p class="muted">' + esc(t.blurb) + '</p>' : '') +
+  show('<h1>Let\'s start with a look</h1><p>Sharpening visits are for Cutco you already own, so a shopping visit is the better fit.</p>' + (t.blurb ? '<p>' + esc(t.blurb) + '</p>' : '<p>I bring the pieces to your kitchen so you can feel the difference in your own hands.</p>') +
     '<div class="row"><button class="btn" id="ncGo">Show me days</button></div>');
   document.getElementById('ncGo').addEventListener('click', function () { S.backType = S.type; S.type = t; S.menuItem = null; S.day = null; S.win = null; S.choices = []; S.dayPage = 0; go(loadDays); });
 }
