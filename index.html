@@ -71,6 +71,12 @@
   .choice .d { color: var(--ink-2); font-size: 15px; margin-top: 4px; }
   .choice .hint { display: inline-block; color: var(--ok); background: var(--ok-tint); font-size: 13px; margin-top: 8px; font-weight: 600; border-radius: 999px; padding: 3px 10px; }
   .choice.sel { border-color: var(--accent); }
+  /* the best time: one offer, on its own card */
+  .bestcard { background: var(--card); border: 2px solid var(--accent); border-radius: 22px; box-shadow: var(--shadow); padding: 20px 20px 18px; margin: 16px 0 6px; }
+  .bestcard .bt { font-weight: 700; font-size: 34px; line-height: 1.1; letter-spacing: -0.02em; }
+  .bestcard .bd { color: var(--ink-2); font-size: 16px; margin-top: 6px; }
+  .bestcard .bw { display: inline-block; color: var(--ok); background: var(--ok-tint); font-size: 14px; font-weight: 600; border-radius: 999px; padding: 4px 12px; margin-top: 12px; }
+  .choice .tag { display: inline-block; color: var(--accent); background: var(--tint); font-size: 13px; font-weight: 700; border-radius: 999px; padding: 3px 10px; margin: 0 0 6px; }
   .eyebrow { color: var(--accent); font-weight: 700; font-size: 15px; letter-spacing: -0.005em; margin: 0 0 2px; }
   .choice.door { display: flex; align-items: center; gap: 14px; }
   .choice.door .tx { display: block; min-width: 0; }
@@ -385,6 +391,7 @@ function menuScreen(showFallback) {
 }
 function pickType(t) {
   S.type = t; S.backType = null; S.day = null; S.win = null; S.choices = []; S.dayPage = 0; S.guests = 0;
+  S.best = null; S.lv = null;   // a best time belongs to the visit it was worked out for
   if (t.mode === 'info' || t.mailIn) return go(function () { infoScreen(t); });
   if (preAsk(t)) return go(prepScreen);
   if (t.askGuests) return go(guestsScreen);
@@ -501,31 +508,70 @@ function loadDays() {
     if (!res.ok) return fail(res.error === 'zip not found' ? 'I could not find that zip. Check it and try again.' : 'Could not read the calendar: ' + (res.error || ''), res.error === 'zip not found' ? zipScreen : loadDays);
     if (res.noVisit && S.intent) { S.type = null; S.menuItem = null; return loadMenu(); }   // no visits for this zip: show what is open instead
     S.days = res.days || []; S.far = !!res.far; S.confirmWithinDays = res.confirmWithinDays || 3; S.dayPage = 0;
+    S.lv = res.lv == null ? null : res.lv; S.best = !S.far && res.best && S.days.some(function (d) { return d.date === res.best.date; }) ? res.best : null;
     if (S.eventFilter) { var f = S.days.filter(function (d) { return d.eventId === S.eventFilter; }); if (f.length) S.days = f; else S.evGone = true; }
     if (res.type && res.type.minutes) S.type.totalMinutes = res.type.minutes;
+    if (S.best && !S.eventFilter) { S.current = bestScreen; return bestScreen(); }
     S.current = daysScreen; daysScreen();   // Back from the days returns to the zip, not to this spinner
   }).catch(function () { fail('Could not reach the calendar right now.', loadDays); });
+}
+/* v3: one best time. A booked trip already passes close to this customer, so that time is offered on its
+   own first. "See other times" keeps it at the top and adds the next days. */
+function bestScreen() {
+  releaseHold();
+  S.current = bestScreen; receipt(baseReceipt());
+  var b = S.best, day = b ? S.days.filter(function (d) { return d.date === b.date; })[0] : null;
+  if (!b || !day) { S.best = null; return daysScreen(); }
+  var clock = String(b.label || '').replace(/^around /, '').replace(/ \(.*$/, ''), win = String(b.label || '').replace(/^.*\((.*)\)$/, '$1');
+  show('<p class="eyebrow">The best time for your visit</p><h1>' + esc(b.dayLabel || day.label) + '</h1>' +
+    '<div class="bestcard"><div class="bt">' + esc(clock) + '</div><div class="bd">I\'ll arrive between ' + esc(win.replace(' to ', ' and ')) + '.</div><div class="bw">' + esc(b.why || 'I\'ll already be in your area that day.') + '</div></div>' +
+    '<p class="muted small">That makes this the easiest time for both of us.</p>' +
+    '<div class="row"><button class="btn" id="bestGo">Book this time</button><button class="btn ghost" id="bestMore">See other times</button></div>');
+  document.getElementById('bestGo').addEventListener('click', function () { S.day = day; S.win = { s: b.s, e: b.e, label: b.label }; S.winPage = 0; go(holdAndForm); });
+  document.getElementById('bestMore').addEventListener('click', function () { S.dayPage = 0; go(daysScreen); });
+}
+/* v3: no visit can be offered right now. Someone who only wants sharpening is shown the other ways first
+   (the next event, mail-in, a call); the form to ask for a time is always one tap away. */
+function otherItems() { return S.menu && S.type ? S.menu.types.filter(function (m) { return m.type !== S.type.id && typeById(m.type) && (m.info || (m.days && m.days.length)); }) : []; }
+function otherWays() {
+  /* coming Back here from one of the options: the visit they first asked for is put back */
+  if (S.owType) { S.type = S.owType; S.menuItem = S.owItem || S.menuItem; }
+  S.current = otherWays; receipt(baseReceipt());
+  var items = otherItems();
+  show('<h1>Here\'s the quickest way to get you taken care of</h1><p class="muted">I don\'t have a visit out your way on the calendar just yet. Here\'s what I can do for you right now.</p><div class="choices">' + items.map(function (m) {
+    var t = typeById(m.type);
+    return '<button class="choice" data-o="' + esc(m.type) + '"><div class="t">' + esc(t.name) + '</div>' + (t.blurb ? '<div class="d">' + esc(t.blurb) + '</div>' : '') + '</button>';
+  }).join('') + '</div><div class="row"><button class="btn ghost" id="stillVisit">I\'d still like a home visit</button></div>');
+  Array.prototype.forEach.call(document.querySelectorAll('[data-o]'), function (b) { b.addEventListener('click', function () {
+    var m = S.menu.types.filter(function (x) { return x.type === b.getAttribute('data-o'); })[0], keepT = S.owType, keepI = S.owItem;
+    S.menuItem = m; pickType(typeById(m.type)); S.owType = keepT; S.owItem = keepI;
+  }); });
+  document.getElementById('stillVisit').addEventListener('click', function () { go(function () { noneScreen(true); }); });
 }
 function daysScreen() {
   releaseHold();
   S.current = daysScreen; receipt(baseReceipt());
   var per = perStep();
-  if (!S.days.length) return noneScreen();
-  var page = S.days.slice(S.dayPage * per, S.dayPage * per + per);
+  if (S.best && S.dayPage === 0 && per < 3) per = 3;   // the best time stays on top, with two more days under it
+  if (!S.days.length) { if (S.lv === 0 && otherItems().length) { S.owType = S.type; S.owItem = S.menuItem; return otherWays(); } return noneScreen(); }
+  var per0 = perStep(), off = S.best && per0 < 3 && S.dayPage > 0 ? 3 + (S.dayPage - 1) * per0 : S.dayPage * per;
+  if (S.best && per0 < 3 && S.dayPage > 0) per = per0;
+  var page = S.days.slice(off, off + per);
   if (!page.length) return noneScreen(true);
   var gone = S.evGone && S.type.mode === 'venue' ? '<div class="note">That event is full or already over. Here are my other event dates.</div>' : '';
   var intro = gone + (!S.far ? '' : '<div class="note">I plan my visits by area, so every home gets my full attention. Pick up to three times that work for you, and I\'ll confirm the best one within ' + S.confirmWithinDays + ' days.</div>');
   var h = S.type.mode === 'venue' ? 'Which day suits you?' : S.dayPage === 0 ? (per > 2 ? 'Which day works best for you?' : 'Which day works better for you?') : 'How about one of these?';
   show('<h1>' + esc(h) + '</h1>' + intro + '<div class="choices">' + page.map(function (d, i) {
-    return '<button class="choice" data-i="' + i + '"><div class="t">' + esc(d.label) + '</div>' + (d.mode === 'event' ? '<div class="d">' + esc(d.city || d.venue || '') + (d.miles == null ? '' : d.miles < 2 ? ', right near you' : ', about ' + d.miles + ' miles from you') + '</div>' : '') + (d.hint && d.mode !== 'event' ? '<div class="hint">' + esc(d.hint) + '</div>' : '') + '</button>';
-  }).join('') + '</div><div class="row">' + (S.days.length > (S.dayPage + 1) * per ? '<button class="btn ghost" id="more">' + (per > 2 ? 'None of these work, show more' : 'Neither works, show two more') + '</button>' : '<button class="btn ghost" id="more">' + (per > 2 ? 'None of these work' : 'Neither of these works') + '</button>') + '</div>');
+    return '<button class="choice" data-i="' + i + '">' + (S.best && d.date === S.best.date ? '<div class="tag">Best time</div>' : '') + '<div class="t">' + esc(d.label) + '</div>' + (d.mode === 'event' ? '<div class="d">' + esc(d.city || d.venue || '') + (d.miles == null ? '' : d.miles < 2 ? ', right near you' : ', about ' + d.miles + ' miles from you') + '</div>' : '') + (d.hint && d.mode !== 'event' ? '<div class="hint">' + esc(d.hint) + '</div>' : '') + '</button>';
+  }).join('') + '</div><div class="row">' + (S.days.length > off + per ? '<button class="btn ghost" id="more">' + (page.length > 2 ? 'None of these work, show more' : 'Neither works, show two more') + '</button>' : '<button class="btn ghost" id="more">' + (page.length > 2 ? 'None of these work' : page.length === 1 ? 'This day doesn\'t work' : 'Neither of these works') + '</button>') + '</div>');
   Array.prototype.forEach.call(document.querySelectorAll('[data-i]'), function (b) { b.addEventListener('click', function () { S.day = page[parseInt(b.getAttribute('data-i'), 10)]; S.winPage = 0; go(windowsScreen); }); });
-  document.getElementById('more').addEventListener('click', function () { if (S.days.length > (S.dayPage + 1) * per) { S.dayPage++; daysScreen(); } else exhausted(); });
+  document.getElementById('more').addEventListener('click', function () { if (S.days.length > off + per) { S.dayPage++; daysScreen(); } else exhausted(); });
 }
 /* the customer passed over every time on this day */
 function passDay() {
   S.daysTried = (S.daysTried || 0) + 1;
   S.passed = S.passed || {}; S.passed[S.day.date] = 1;
+  if (S.best && S.passed[S.best.date]) S.best = null;
   if (S.daysTried >= (S.cfg.daysBeforeCallback || 2)) return go(function () { noneScreen('callme'); });
   var per = perStep(), left = S.days.filter(function (d) { return !S.passed[d.date]; });
   if (!left.length) return exhausted();
@@ -548,7 +594,7 @@ function windowsScreen() {
   var sub = S.type.mode === 'home' ? '<p class="muted small">I usually arrive within 20 minutes either side of the time, so the window is the promise and the time is the plan.</p>' : S.type.mode === 'venue' ? '<p class="muted small">' + esc(S.day.address || '') + (S.day.venue ? ', hosted at ' + esc(S.day.venue) : '') + (S.day.findMe ? '. ' + esc(S.day.findMe) : '') + '</p>' : '<p class="muted small">Times are Pacific time.</p>';
   if (S.wentNote) { sub = '<div class="note">' + esc(S.wentNote) + '</div>' + sub; S.wentNote = ''; }
   show('<p class="eyebrow">' + esc(S.day.label) + '</p><h1>' + esc(h) + '</h1>' + sub + '<div class="' + (isEvent ? 'slots' : 'choices') + '">' + page.map(function (w, i) {
-    return '<button class="choice" data-w="' + i + '"><div class="t">' + esc(isEvent ? hm12(w.s) : w.label.replace(/^around /, '').replace(/ \(.*$/, '')) + '</div>' + (!isEvent && S.type.mode === 'home' ? '<div class="d">' + esc(w.label.replace(/^.*\((.*)\)$/, '$1')) + '</div>' : '') + '</button>';
+    return '<button class="choice" data-w="' + i + '">' + (S.best && S.best.date === S.day.date && S.best.s === w.s ? '<div class="tag">Best time</div>' : '') + '<div class="t">' + esc(isEvent ? hm12(w.s) : w.label.replace(/^around /, '').replace(/ \(.*$/, '')) + '</div>' + (!isEvent && S.type.mode === 'home' ? '<div class="d">' + esc(w.label.replace(/^.*\((.*)\)$/, '$1')) + '</div>' : '') + '</button>';
   }).join('') + '</div><div class="row">' + (!isEvent && all.length > (S.winPage + 1) * per ? '<button class="btn ghost" id="more">' + (per > 2 ? 'None of these work, show more' : 'Neither works, show two more') + '</button>' : '<button class="btn ghost" id="otherday">' + (S.daysTried + 1 >= (S.cfg.daysBeforeCallback || 2) ? 'None of these work' : 'None of these work, try another day') + '</button>') + '</div>');
   Array.prototype.forEach.call(document.querySelectorAll('[data-w]'), function (b) { b.addEventListener('click', function () { S.win = page[parseInt(b.getAttribute('data-w'), 10)]; S.far ? go(farChoice) : go(holdAndForm); }); });
   var more = document.getElementById('more'); if (more) more.addEventListener('click', function () { S.winPage++; windowsScreen(); });
@@ -582,6 +628,7 @@ function holdAndForm() {
    suggestions are used instead, because they are the ones that fit the exact address. */
 function timeGone(res, lead) {
   var goneS = S.win ? S.win.s : null, alts = res.alternatives || [];
+  if (S.best && S.day && S.best.date === S.day.date && S.best.s === goneS) S.best = null;   // the best time itself went
   if (S.far) { S.choices = S.choices.filter(function (c) { return !(c.date === S.day.date && c.s === goneS); }); S.dayPage = 0; }
   else if (S.type.mode === 'home' && alts.length) S.day.windows = alts.concat([]);
   else S.day.windows = (S.day.windows || []).filter(function (w) { return w.s !== goneS; });

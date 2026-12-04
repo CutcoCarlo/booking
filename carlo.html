@@ -200,6 +200,7 @@ function form(prev) {
     '<label for="name">Name</label><input id="name" autocomplete="off" value="' + esc(prev.name || '') + '">' +
     '<div class="two"><div><label for="phone">Mobile</label><input id="phone" type="tel" inputmode="tel" value="' + esc(prev.phone || '') + '"></div><div><label for="email">Email</label><input id="email" type="email" inputmode="email" value="' + esc(prev.email || '') + '"></div></div>' +
     '<div id="addrWrap"><label for="address">Street address, city, zip</label><input id="address" value="' + esc(prev.address || '') + '"></div>' +
+    '<div id="sugWrap" hidden><div class="row" style="margin-top:12px"><button class="btn ghost" type="button" id="sug">Show the times the rules would offer</button></div><div id="sugOut"></div></div>' +
     '<label for="note">Note for the calendar and the row (optional)</label><input id="note" value="' + esc(prev.note || '') + '">' +
     '<label class="check"><input type="checkbox" id="sendEmail"' + (prev.sendEmail === false ? '' : ' checked') + '> Send them the confirmation email</label>' +
     '<div class="row"><button class="btn" id="book">Book it</button><button class="btn quiet" id="toMenu" type="button">Back to menu</button></div><p class="err" id="err" hidden></p>');
@@ -213,10 +214,41 @@ function form(prev) {
       if (q.id === 'knives') h += '<label for="pk">How many knives?</label><select id="pk"><option value="">Not sure</option>' + q.opts.map(function (o) { return '<option' + (had.knives === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + '</select>';
       if (q.id === 'interests') h += '<label>What they want to see</label><div id="pi">' + q.opts.map(function (o, i) { return '<label class="check" style="margin-top:6px"><input type="checkbox" value="' + esc(o) + '"' + ((had.interests || []).indexOf(o) >= 0 ? ' checked' : '') + '> ' + esc(o) + '</label>'; }).join('') + '</div>';
     });
+    document.getElementById('sugWrap').hidden = !(sized && t.mode === 'home'); document.getElementById('sugOut').innerHTML = '';
     pw.innerHTML = h; document.getElementById('minLbl').textContent = sized ? 'Length (min, blank = worked out from the answers)' : 'Length (min, blank = type default)';
   }
   typeEl.addEventListener('change', syncType); syncType();
   document.getElementById('book').addEventListener('click', function () { submit(false); });
+  /* v3: start from what the rules would offer this customer. Tapping a time fills in the day and start
+     above; any other day and time can still be typed, and Book it never refuses. */
+  document.getElementById('sug').addEventListener('click', function () {
+    var b = read(), out = document.getElementById('sugOut'), btn = document.getElementById('sug');
+    if (!b.address) { out.innerHTML = '<p class="err">Type the address first. A zip code alone is enough.</p>'; return; }
+    btn.disabled = true; btn.textContent = 'Checking'; out.innerHTML = '';
+    post({ op: 'checkzip', type: b.type, zip: /^\d{5}$/.test(b.address) ? b.address : '', address: b.address, pre: b.pre }).then(function (res) {
+      btn.disabled = false; btn.textContent = 'Show the times the rules would offer';
+      if (!res.ok) { out.innerHTML = '<p class="err">' + esc(res.error || 'Could not check that.') + '</p>'; return; }
+      var head = [res.level ? res.level + ' buying level' : '', res.minutes ? res.minutes + ' minute visit' : '', res.customer && res.customer.city ? res.customer.city + (res.customer.driveMin != null ? ', ' + res.customer.driveMin + ' minutes from home' : '') : ''].filter(String).join(' · ');
+      var h = head ? '<p class="small" style="margin:12px 0 4px"><b>' + esc(head) + '</b></p>' : '';
+      if (res.noVisit) h += '<p class="muted small">This zip is on your no-visit list, so customers there are not offered a visit.</p>';
+      else if (res.far) h += '<p class="muted small">This customer is beyond your usual radius. Online they would pick up to three times and wait for you to confirm.</p>';
+      if (!res.days.length) h += '<p class="muted small">The rules would not offer this customer a day right now. You can still book any day and time above.</p>';
+      res.days.slice(0, 4).forEach(function (d) {
+        h += '<div class="card" style="margin-top:8px"><div class="who" style="font-size:16px">' + esc(d.label) + (d.best ? ' <span class="pill event">Best time</span>' : '') + '</div>' + (d.hint ? '<div class="muted small">' + esc(d.hint) + '</div>' : d.kind === 'new' ? '<div class="muted small">A new trip that day</div>' : '') +
+          '<div class="acts">' + (d.starts || []).slice(0, 4).map(function (st, k) { return '<button class="sbtn" type="button" data-sd="' + esc(d.date) + '" data-ss="' + st + '">' + esc(hm12(st)) + '</button>'; }).join('') + '</div></div>';
+      });
+      if (res.days.length) h += '<p class="muted small" style="margin-top:8px">Tap a time to use it. You can still type any other day and time above.</p>';
+      out.innerHTML = h;
+      Array.prototype.forEach.call(out.querySelectorAll('[data-sd]'), function (c) { c.addEventListener('click', function () {
+        var st = +c.getAttribute('data-ss'), hh = Math.floor(st / 60), mm = st % 60;
+        document.getElementById('date').value = c.getAttribute('data-sd'); document.getElementById('start').value = (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+        if (res.minutes && !document.getElementById('minutes').value.trim()) document.getElementById('minutes').value = '';
+        Array.prototype.forEach.call(out.querySelectorAll('[data-sd]'), function (o) { o.classList.remove('go'); }); c.classList.add('go');
+        var say = document.getElementById('sugSay'); if (!say) { say = el('<p class="ok small" id="sugSay"></p>'); out.appendChild(say); }
+        say.textContent = 'Set to ' + c.parentNode.parentNode.querySelector('.who').childNodes[0].textContent.trim() + ' at ' + hm12(st) + '. Finish the form and tap Book it.';
+      }); });
+    }).catch(function () { btn.disabled = false; btn.textContent = 'Show the times the rules would offer'; out.innerHTML = '<p class="err">Could not reach the engine.</p>'; });
+  });
 }
 function read() {
   return { op: 'adminbook', type: document.getElementById('type').value, date: document.getElementById('date').value, start: document.getElementById('start').value,
@@ -325,12 +357,26 @@ function rulesScreen(saved) {
       '<div class="two">' + num('rsb', 'Base length, minutes', r.shopBaseMin) + num('rsf', 'Points included', r.shopFreePoints) + '</div>' +
       h2('Limits') + '<div class="two">' + num('rmin', 'Shortest visit, minutes', r.visitMinMin) + num('rmax', 'Longest visit, minutes', r.visitMaxMin) + '</div>' +
       '<div class="note" id="rEx"></div>' +
+      (r.allowSharePct ? h2('Days and driving') + '<p class="muted">Which days each customer is offered. A customer may join a trip you already have booked when the extra driving they add is inside their allowance: the larger of the smallest allowance and a share of their own round trip from your home.</p>' +
+        '<label class="check"><input type="checkbox" id="rRoute"' + (r.smartRoute ? ' checked' : '') + '> Offer days by buying level and added driving</label>' +
+        '<div class="two">' + num('rch', 'Close to home, minutes of driving', r.closeHomeMin) + num('raf', 'Smallest allowance, minutes', r.allowFloorMin) + '</div>' +
+        grid(r.levels.map(function (nm, i) { return num('ras_' + i, nm + ': % of their round trip', r.allowSharePct[i]); })) +
+        '<div class="two">' + num('rso', 'One best time when adding under, minutes', r.singleOfferMin) + num('rnd', r.levels[1] + ' starts a new trip, days ahead', r.newTripDaysOut) + '</div>' +
+        '<label for="rfo">First visit of a far trip: start times, in the order to offer them</label><input id="rfo" value="' + esc(r.farOpenOrder) + '">' +
+        '<p class="muted small">' + esc(r.levels[0]) + ' never starts a far trip of its own. ' + esc(r.levels[1]) + ' and ' + esc(r.levels[2]) + ' need a day that is open to their area. ' + esc(r.levels[3]) + ' can take any open day. Anyone close to home can take any open day, and gets the late times on a day that belongs to a far trip. Day hours in the planner are when you leave home and when you are home again.</p>' +
+        '<div class="note" id="rEx2"></div>' : '') +
       '<div class="row"><button class="btn" id="rSave">Save the rules</button><button class="btn quiet" id="toMenuX" type="button">Back to menu</button></div><p class="err" id="rErr" hidden></p>');
     wireBack();
     var val = function (id) { var e2 = document.getElementById(id); return e2 ? e2.value.trim() : ''; }, n0 = function (id, d) { var x = parseInt(val(id), 10); return isNaN(x) ? d : x; };
     function gather() {
       return { smartLength: document.getElementById('rOn').checked, points: r.points.map(function (x, i) { return { name: x.name, points: val('rp_' + i) }; }), knives: r.knives.map(function (x, i) { return { name: x.name, minutes: val('rk_' + i) }; }),
         levelStarts: [val('rl_0'), val('rl_1'), val('rl_2')], minutesPerPoint: val('rmp'), shopBaseMin: val('rsb'), shopFreePoints: val('rsf'), visitMinMin: val('rmin'), visitMaxMin: val('rmax') };
+    }
+    function gatherRoute(g) {
+      if (!document.getElementById('rRoute')) return g;
+      g.smartRoute = document.getElementById('rRoute').checked; g.closeHomeMin = val('rch'); g.allowFloorMin = val('raf'); g.allowSharePct = [val('ras_0'), val('ras_1'), val('ras_2'), val('ras_3')];
+      g.singleOfferMin = val('rso'); g.newTripDaysOut = val('rnd'); g.farOpenOrder = val('rfo');
+      return g;
     }
     /* a worked example that follows the numbers as they are typed */
     function example() {
@@ -342,11 +388,14 @@ function rulesScreen(saved) {
       if (k1) { var pa = pts(a); L.push('<b>' + esc(k1.name) + ' knives, See what is new:</b> ' + pa + (pa === 1 ? ' point' : ' points') + ', ' + esc(lv(pa)) + ', ' + fit(n0('rk_' + i1, 0) + n0('rmp', 10) * pa) + ' minutes.'); }
       var pb = pts(b2); L.push('<b>Shopping visit, set upgrade, cookware and what is new:</b> ' + pb + ' points, ' + esc(lv(pb)) + ', ' + fit(n0('rsb', 45) + n0('rmp', 10) * Math.max(0, pb - n0('rsf', 3))) + ' minutes.');
       box.innerHTML = 'With these numbers:<br>' + L.join('<br>');
+      var box2 = document.getElementById('rEx2');
+      if (box2) box2.innerHTML = 'A customer 60 minutes from your home (a 120 minute round trip) may add this much driving to a booked trip:<br>' + r.levels.map(function (nm, i) { var pc = parseFloat(val('ras_' + i)); return '<b>' + esc(nm) + ':</b> ' + Math.max(n0('raf', 20), Math.round(120 * (isNaN(pc) ? 0 : pc) / 100)) + ' minutes'; }).join('<br>');
     }
     $screen.addEventListener('input', example); example();
     document.getElementById('rSave').addEventListener('click', function () {
       var errEl = document.getElementById('rErr'), btn = document.getElementById('rSave'); errEl.hidden = true;
-      var g = gather(), ls = g.levelStarts.map(function (x) { return parseInt(x, 10); });
+      var g = gatherRoute(gather()), ls = g.levelStarts.map(function (x) { return parseInt(x, 10); });
+      if (g.allowSharePct && g.allowSharePct.some(function (x) { var v2 = parseFloat(x); return isNaN(v2) || v2 < 0; })) { errEl.textContent = 'Each driving allowance should be a percentage, for example 0, 33, 50 and 100.'; errEl.hidden = false; return; }
       if (ls.some(isNaN) || !(ls[0] >= 1 && ls[0] < ls[1] && ls[1] < ls[2])) { errEl.textContent = 'The three levels should start at rising point counts, for example 1, 3 and 6.'; errEl.hidden = false; return; }
       if (n0('rmax', 120) < n0('rmin', 30)) { errEl.textContent = 'The longest visit cannot be shorter than the shortest visit.'; errEl.hidden = false; return; }
       btn.disabled = true; btn.textContent = 'Saving';
@@ -372,6 +421,34 @@ document.addEventListener('visibilitychange', function () {
   /* v2.1: back in the app after a few minutes away: a list that was left open is read again */
   if (HIDDEN_AT && Date.now() - HIDDEN_AT > 3 * 60000) { if (CUR === 'home') home(); else if (CUR === 'schedule') scheduleScreen(); else if (CUR === 'requests') requestsScreen(); }
 });
+/* v3 speed: the schedule and the waiting list are painted at once from what was loaded last time, then the
+   engine is read and the screen repainted only when something changed. Refresh also re-reads the calendars. */
+var AG_AT = 0, AG_TOKEN = 0;
+function agendaCached() {
+  if (AG) return AG;
+  try { var o = JSON.parse(localStorage.getItem('bk_ag') || 'null'); if (o && o.a && o.a.ok && Date.now() - o.at < 12 * 3600000) { AG = o.a; AG_AT = o.at; return AG; } } catch (e) {}
+  return null;
+}
+function agendaFetch(fresh) {
+  return post(fresh ? { op: 'agenda', fresh: 1 } : { op: 'agenda' }).then(function (a) {
+    if (a && a.ok) { AG = a; AG_AT = Date.now(); try { if (!demo) localStorage.setItem('bk_ag', JSON.stringify({ at: AG_AT, a: a })); } catch (e) {} }
+    return a;
+  });
+}
+function agoText() { var m = Math.round((Date.now() - AG_AT) / 60000); return m < 1 ? 'just now' : m === 1 ? '1 minute ago' : m < 60 ? m + ' minutes ago' : 'earlier today'; }
+function stampLine(state) { return '<p class="muted small" id="agStamp" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span id="agSay">' + (state === 'old' ? 'Loaded ' + agoText() + '. Checking for changes.' : 'Up to date.') + '</span><button class="sbtn" type="button" id="agRef">Refresh</button></p>'; }
+function stampSay(t) { var e2 = document.getElementById('agSay'); if (e2) e2.textContent = t; }
+function withAgenda(name, title, loadingText, useCache, fresh, paint) {
+  var cached = useCache ? agendaCached() : null, sig = cached ? JSON.stringify(cached) : '', token = ++AG_TOKEN;
+  if (cached) paint(cached, 'old'); else show('<p class="muted">' + esc(loadingText) + '</p>');
+  agendaFetch(fresh).then(function (a) {
+    if (token !== AG_TOKEN) return;
+    if (cached && CUR !== name) return;                       // he has already tapped through to something else
+    if (!a.ok) { if (cached) stampSay('Could not refresh. This is what was loaded ' + agoText() + '.'); else needEngine(a, title); return; }
+    if (cached && JSON.stringify(a) === sig) return stampSay('Up to date.');
+    var y = window.pageYOffset || 0; paint(a, 'new'); if (cached) window.scrollTo(0, y);
+  }).catch(function () { if (token !== AG_TOKEN) return; if (cached) { if (CUR === name) stampSay('Could not refresh. This is what was loaded ' + agoText() + '.'); } else needEngine(null, title); });
+}
 function home() {
   show('<h1>Booking Center</h1><div class="menu">' +
     '<button class="item" id="mSched"><div class="t"><span>My schedule</span><span class="pill" id="nSched" hidden></span></div><div class="d" id="dSched">What is booked, with Text, Call and Email ready to send</div></button>' +
@@ -380,7 +457,7 @@ function home() {
     '<button class="item" id="mBook"><div class="t"><span>Book for someone</span></div><div class="d">Put an appointment on the calendar yourself</div></button>' +
     '<button class="item" id="mPlan"><div class="t"><span>Day planner</span></div><div class="d">Open the days you will work and choose what each one offers</div></button>' +
     '<button class="item" id="mCheck"><div class="t"><span>Check a zip</span></div><div class="d">See what a customer in any zip would be offered, and why</div></button>' +
-    '<button class="item" id="mRules"><div class="t"><span>Scheduling rules</span></div><div class="d">Buying points and how long each visit runs</div></button>' +
+    '<button class="item" id="mRules"><div class="t"><span>Scheduling rules</span></div><div class="d">Buying points, visit lengths, and which days each customer is offered</div></button>' +
     '<button class="item" id="mSet"><div class="t"><span>Settings</span></div><div class="d">Appointment lengths, zip codes, reminder wording</div></button>' +
     '</div><div class="row"><a class="btn quiet" href="index.html" target="_blank" rel="noopener">Open the customer page</a></div>');
   CUR = 'home';
@@ -392,16 +469,17 @@ function home() {
   document.getElementById('mSet').addEventListener('click', function () { settingsScreen(); });
   document.getElementById('mRules').addEventListener('click', function () { rulesScreen(); });
   document.getElementById('mCheck').addEventListener('click', function () { checkScreen(); });
-  post({ op: 'agenda' }).then(function (a) {
-    if (!a.ok || !document.getElementById('nSched')) return;
-    AG = a;
+  function counts(a) {
+    if (!a || !a.ok || !document.getElementById('nSched')) return;
     var cbs = a.callbacks || [];
     var n = a.bookings.length, w = a.requests.length + cbs.length, ns = document.getElementById('nSched'), nw = document.getElementById('nWait');
     ns.textContent = n + ' booked'; ns.hidden = false;
     if (n) document.getElementById('dSched').textContent = 'Next: ' + a.bookings[0].name + ', ' + a.bookings[0].dayLabel + ' at ' + a.bookings[0].clock;
     if (w) { nw.textContent = w + ' waiting'; nw.hidden = false; document.getElementById('mWait').classList.add('hot'); document.getElementById('dWait').textContent = (a.requests.length ? 'Pick a time for ' + a.requests.map(function (r) { return r.name.split(' ')[0]; }).join(', ') + '. ' : '') + (cbs.length ? 'Call back ' + cbs.map(function (r) { return String(r.name).split(' ')[0]; }).join(', ') + '.' : ''); }
-    else document.getElementById('dWait').textContent = 'Nothing waiting. Requests and call-backs land here.';
-  }).catch(function () {});
+    else { nw.hidden = true; document.getElementById('mWait').classList.remove('hot'); document.getElementById('dWait').textContent = 'Nothing waiting. Requests and call-backs land here.'; }
+  }
+  counts(agendaCached());
+  agendaFetch(false).then(function (a) { if (CUR === 'home') counts(a); }).catch(function () {});
 }
 function smsHref(b) { return 'sms:+1' + b.phone + '?&body=' + encodeURIComponent(b.text || ''); }
 function mailHref(b) { return 'mailto:' + encodeURIComponent(b.email) + '?subject=' + encodeURIComponent(b.emailSubject || '') + '&body=' + encodeURIComponent(b.emailBody || ''); }
@@ -420,18 +498,16 @@ function bookingCard(b, acts) {
     (b.calMoved ? '<div class="note" style="margin-top:8px">Your calendar shows this at ' + esc(b.calMoved.label) + ', but the booking and the customer still say ' + esc(b.dayLabel + ', ' + b.clock) + '. Until you choose, both times are kept free.<div class="acts"><button class="sbtn go" data-caluse="' + esc(b.id) + '">Use the calendar time</button><button class="sbtn" data-calkeep="' + esc(b.id) + '">Keep the booking time</button></div></div>' : '') +
     '<div class="acts">' + acts + '</div></div>';
 }
-function scheduleScreen(msg) {
-  show('<p class="muted">Loading your schedule</p>');
-  post({ op: 'agenda' }).then(function (a) {
-    if (!a.ok) return needEngine(a, 'My schedule');
-    AG = a;
-    var html = '<h1>My schedule</h1>' + (msg ? '<p class="ok">' + esc(msg) + '</p>' : ''), last = '';
+function scheduleScreen(msg, fresh) {
+  withAgenda('schedule', 'My schedule', 'Loading your schedule', !msg && !fresh, !!fresh, function (a, state) {
+    var html = '<h1>My schedule</h1>' + (msg ? '<p class="ok">' + esc(msg) + '</p>' : '') + stampLine(state), last = '';
     if (!a.bookings.length) html += '<p class="muted">Nothing booked yet.</p>';
     a.bookings.forEach(function (b, i) {
       if (b.date !== last) { html += '<h2>' + esc(b.dayLabel) + (b.date === a.today ? ' · today' : '') + '</h2>'; last = b.date; }
       html += bookingCard(b, contactBtns(b) + '<button class="sbtn" data-move="' + i + '">Move</button><button class="sbtn warn" data-cancel="' + i + '">Cancel</button>');
     });
     show(html + backRow()); wireBack(); CUR = 'schedule';
+    document.getElementById('agRef').addEventListener('click', function () { scheduleScreen('', true); });
     function byId(id) { return a.bookings.filter(function (x) { return x.id === id; })[0]; }
     Array.prototype.forEach.call(document.querySelectorAll('[data-caluse]'), function (el2) { el2.addEventListener('click', function () { var bb = byId(el2.getAttribute('data-caluse')); moveScreen(bb, { date: bb.calMoved.date, start: bb.calMoved.start, fromCal: true }); }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-calkeep]'), function (el2) { el2.addEventListener('click', function () {
@@ -440,7 +516,7 @@ function scheduleScreen(msg) {
     }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-move]'), function (el2) { el2.addEventListener('click', function () { moveScreen(a.bookings[+el2.getAttribute('data-move')]); }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-cancel]'), function (el2) { el2.addEventListener('click', function () { cancelBookingScreen(a.bookings[+el2.getAttribute('data-cancel')]); }); });
-  }).catch(function () { needEngine(null, 'My schedule'); });
+  });
 }
 function moveScreen(b, prev) {
   prev = prev || {};
@@ -480,12 +556,9 @@ function cancelBookingScreen(b) {
     }).catch(function () { btn.disabled = false; btn.textContent = 'Cancel the appointment'; var e3 = document.getElementById('cxErr'); e3.textContent = 'Could not reach the engine.'; e3.hidden = false; });
   });
 }
-function requestsScreen(msg, bad) {
-  show('<p class="muted">Loading requests</p>');
-  post({ op: 'agenda' }).then(function (a) {
-    if (!a.ok) return needEngine(a, 'Waiting for you');
-    AG = a;
-    var html = '<h1>Waiting for you</h1>' + (msg ? '<p class="' + (bad ? 'err' : 'ok') + '">' + esc(msg) + '</p>' : '') +
+function requestsScreen(msg, bad, fresh) {
+  withAgenda('requests', 'Waiting for you', 'Loading requests', !msg && !fresh, !!fresh, function (a, state) {
+    var html = '<h1>Waiting for you</h1>' + (msg ? '<p class="' + (bad ? 'err' : 'ok') + '">' + esc(msg) + '</p>' : '') + stampLine(state) +
       '<p class="muted">These customers are far enough away that they picked a few times instead of booking one. Confirm the one that suits your route and they get the confirmation email. If you agreed on a different time with them, tap Pick another time.</p>';
     var cbs = a.callbacks || [];
     if (!a.requests.length && !cbs.length) html += '<p class="muted">Nothing is waiting on you.</p>';
@@ -501,6 +574,7 @@ function requestsScreen(msg, bad) {
       });
     }
     show(html + backRow()); wireBack(); CUR = 'requests';
+    document.getElementById('agRef').addEventListener('click', function () { requestsScreen('', false, true); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-cb]'), function (el2) { el2.addEventListener('click', function () {
       el2.disabled = true;
       post({ op: 'closerequest', id: cbs[+el2.getAttribute('data-cb')].id }).then(function (res) { requestsScreen(res.ok ? 'Marked ' + cbs[+el2.getAttribute('data-cb')].name + ' as handled.' : (res.error || 'Could not update it.'), !res.ok); }).catch(function () { requestsScreen('Could not reach the engine.', true); });
@@ -522,7 +596,7 @@ function requestsScreen(msg, bad) {
     }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-no]'), function (el2) { el2.addEventListener('click', function () { declineScreen(a.requests[+el2.getAttribute('data-no')]); }); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-re]'), function (el2) { el2.addEventListener('click', function () { retimeScreen(a.requests[+el2.getAttribute('data-re')]); }); });
-  }).catch(function () { needEngine(null, 'Waiting for you'); });
+  });
 }
 /* v2.3: a request confirmed at a day and time Carlo agreed with the customer, not one of their choices */
 function prettyDate(ds) { var q = String(ds || '').split('-'); if (q.length !== 3) return ''; var d = new Date(+q[0], +q[1] - 1, +q[2]); return isNaN(d) ? '' : ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][d.getDay()] + ' ' + MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getDate(); }
@@ -841,10 +915,23 @@ function checkScreen(prev) {
   show('<h1>Check a zip</h1><p class="muted">See exactly what a customer would be offered. Add a day to find out why a day is or is not on their list. Nothing is booked or held.</p>' +
     '<label for="ckType">Appointment</label><select id="ckType">' + types.map(function (t) { return '<option value="' + esc(t.id) + '"' + (prev.type === t.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</select>' +
     '<div class="two"><div><label for="ckZip">Zip code</label><input id="ckZip" inputmode="numeric" maxlength="5" value="' + esc(prev.zip || '') + '"></div><div><label for="ckDate">Day (optional)</label><input id="ckDate" type="date" value="' + esc(prev.date || '') + '"></div></div>' +
+    '<div id="ckPre"></div>' +
     '<div class="row"><button class="btn" id="ckGo">Check</button></div><p class="err" id="ckErr" hidden></p><div id="ckOut"></div>' + backRow());
   wireBack();
+  /* v3: what a customer is offered depends on their answers, so the check asks for them too */
+  function ckSync() {
+    var t = types.filter(function (x) { return x.id === document.getElementById('ckType').value; })[0], h = '';
+    if (t && (CFG.preAsk || []).indexOf(t.id) >= 0) (t.questions || []).forEach(function (q) {
+      if (q.id === 'knives') h += '<label for="ckK">How many knives?</label><select id="ckK"><option value="">Not sure</option>' + q.opts.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') + '</select>';
+      if (q.id === 'interests') h += '<label>What they want to see</label><div id="ckI">' + q.opts.map(function (o) { return '<label class="check" style="margin-top:6px"><input type="checkbox" value="' + esc(o) + '"> ' + esc(o) + '</label>'; }).join('') + '</div>';
+    });
+    document.getElementById('ckPre').innerHTML = h;
+  }
+  document.getElementById('ckType').addEventListener('change', ckSync); ckSync();
   document.getElementById('ckGo').addEventListener('click', function () {
     var body = { op: 'checkzip', type: document.getElementById('ckType').value, zip: document.getElementById('ckZip').value.trim(), date: document.getElementById('ckDate').value };
+    var ckK = document.getElementById('ckK'), ckI = document.getElementById('ckI');
+    if (ckK || ckI) body.pre = { knives: ckK ? ckK.value : '', interests: ckI ? Array.prototype.map.call(ckI.querySelectorAll('input:checked'), function (c) { return c.value; }) : [] };
     var errEl = document.getElementById('ckErr'), outEl = document.getElementById('ckOut'), btn = document.getElementById('ckGo');
     errEl.hidden = true; outEl.innerHTML = '';
     if (body.zip && !/^\d{5}$/.test(body.zip)) { errEl.textContent = 'Five digits for the zip.'; errEl.hidden = false; return; }
@@ -853,9 +940,10 @@ function checkScreen(prev) {
       btn.disabled = false; btn.textContent = 'Check';
       if (!r.ok) { errEl.textContent = r.error === 'unknown op' ? 'The Booking Engine needs its latest update before this screen works.' : (r.error || 'Could not check that.'); errEl.hidden = false; return; }
       var c = r.customer, html = '';
-      if (c) html += '<div class="note">' + esc((c.city || 'That zip') + (c.zone ? ', in your ' + c.zone + ' area' : ', not in any of your areas') + (c.driveMin != null ? ', about ' + c.driveMin + ' minutes from home' : '') + '.') + (r.far ? ' ' + esc('Far enough that they pick up to three times and you confirm one.') : '') + (r.noVisit ? ' ' + esc('Visits are not offered for this zip.') : '') + '</div>';
+      if (c) html += '<div class="note">' + esc((c.city || 'That zip') + (c.zone ? ', in your ' + c.zone + ' area' : ', not in any of your areas') + (c.driveMin != null ? ', about ' + c.driveMin + ' minutes from home' : '') + '.') + (r.far ? ' ' + esc('Far enough that they pick up to three times and you confirm one.') : '') + (r.noVisit ? ' ' + esc('Visits are not offered for this zip.') : '') + (r.level ? ' ' + esc('Buying level: ' + r.level + (r.points != null ? ' (' + r.points + (r.points === 1 ? ' point' : ' points') + ')' : '') + (r.minutes ? ', ' + r.minutes + ' minute visit' : '') + '.') : '') + '</div>';
+      if (r.best) html += '<p class="ok">Their page opens with one best time: ' + esc(r.best.dayLabel + ', ' + r.best.label) + '.</p>';
       if (r.day) html += '<h2>' + esc(r.day.label) + '</h2>' + (r.day.times.length ? '<p class="ok">Open: ' + esc(r.day.times.join(', ')) + '</p>' : '<p class="err">Nothing offered that day.</p>') + (r.day.reason ? '<p>' + esc(r.day.reason) + '</p>' : '') + (r.day.note ? '<p class="muted small">' + esc(r.day.note) + '</p>' : '');
-      html += '<h2>What their page shows</h2>' + (r.days.length ? r.days.map(function (d) { return '<div class="card"><div class="who">' + esc(d.label) + '</div>' + (d.hint ? '<div class="muted small">' + esc(d.hint) + '</div>' : '') + '<div class="muted small">' + esc(d.times.join(', ')) + '</div></div>'; }).join('') : '<p class="muted">No days at all, so they get the "leave me your number" form.</p>');
+      html += '<h2>What their page shows</h2>' + (r.days.length ? r.days.map(function (d) { return '<div class="card"><div class="who">' + esc(d.label) + (d.best ? ' <span class="pill event">Best time</span>' : '') + '</div>' + (d.hint ? '<div class="muted small">' + esc(d.hint) + '</div>' : d.kind === 'new' ? '<div class="muted small">A new trip that day</div>' : '') + '<div class="muted small">' + esc(d.times.join(', ')) + '</div></div>'; }).join('') : '<p class="muted">No days at all. They are shown your other ways to get going (events, mail-in, a call) and the form to ask you for a time.</p>');
       outEl.innerHTML = html;
     }).catch(function () { btn.disabled = false; btn.textContent = 'Check'; errEl.textContent = 'Could not reach the engine.'; errEl.hidden = false; });
   });
@@ -1018,6 +1106,7 @@ function drawSections() {
   box.innerHTML = EDS.map(function (x, i) {
     return '<div class="sec"><div class="sech"><span>' + (EDS.length > 1 ? 'Section ' + (i + 1) : 'Hours and what can be booked') + '</span>' + (EDS.length > 1 ? '<button class="sbtn warn" type="button" data-sx="' + i + '">Remove</button>' : '') + '</div>' +
       '<div class="two"><div><label for="peS' + i + '">From</label><input id="peS' + i + '" type="time" step="900" value="' + esc(x.start) + '"></div><div><label for="peE' + i + '">Until</label><input id="peE' + i + '" type="time" step="900" value="' + esc(x.end) + '"></div></div>' +
+      (x.mode === 'route' ? '<p class="muted small" style="margin:6px 0 0">In the field, From is when you leave home and Until is when you are home again. The drive out and the drive home are fitted inside.</p>' : '') +
       '<label for="peK' + i + '">Where I am</label><select id="peK' + i + '" data-sk="' + i + '"><option value="route"' + (x.mode === 'route' ? ' selected' : '') + '>In the field: I drive to customers</option><option value="desk"' + (x.mode === 'desk' ? ' selected' : '') + '>Home office: phone and Zoom</option>' + (EDD ? '<option value="event">Service Event: customers come to me at a venue</option>' : '') + '</select>' +
       '<label style="margin-top:12px">Customers can book</label>' +
       (x.mode === 'route' ? '<label class="check"><input type="checkbox" id="peV' + i + '"' + (x.visits ? ' checked' : '') + '> Home and office visits</label>' : '<label class="check"><input type="checkbox" id="peZ' + i + '"' + (x.zoom ? ' checked' : '') + '> Zoom meetings</label>') +
