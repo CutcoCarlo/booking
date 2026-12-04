@@ -78,6 +78,10 @@
   .steps { padding-left: 22px; margin: 12px 0 6px; display: grid; gap: 10px; }
   .steps li { padding-left: 4px; }
   .steps li::marker { font-family: var(--display); font-weight: 700; color: var(--walnut); }
+  .stepbar { display: flex; gap: 6px; margin: 0 0 16px; font-size: 13px; color: var(--ink-2); }
+  .stepbar span { flex: 1; padding-top: 6px; border-top: 3px solid var(--mist); }
+  .stepbar span.did { border-top-color: var(--walnut-2); }
+  .stepbar span.on { border-top-color: var(--walnut); color: var(--ink); font-weight: 700; }
   .backrow { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--mist); }
   .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 6px 0 4px; }
   .checks label { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--ink); font-size: 15px; cursor: pointer; }
@@ -93,6 +97,7 @@
     <div class="who">Cutco Carlo</div>
     <div class="phone"><a id="phone" href="tel:14152612099">415-261-2099</a></div>
   </header>
+  <div id="steps" class="stepbar" hidden></div>
   <div id="receipt" class="receipt" hidden></div>
   <section id="screen" aria-live="polite"></section>
   <footer>Carlo Cipollina, independent Cutco representative since 2008. Questions? Call or text me: <a id="footPhone" href="tel:14152612099">415-261-2099</a></footer>
@@ -224,7 +229,22 @@ function show(html, opts) {
     var b = el('<div class="backrow"><button type="button" class="btn quiet" id="backBtn">Back</button></div>');
     $screen.appendChild(b); document.getElementById('backBtn').addEventListener('click', back);
   }
+  drawSteps();
   window.scrollTo({ top: 0 });
+}
+/* three steps, shown small above everything: where they are and how little is left */
+function stepNow() {
+  var c = S.current;
+  if (c === typeScreen || c === zipScreen || c === loadMenu || c === menuScreen || c === prepScreen || c === noCutcoScreen || c === guestsScreen || c === loadDays) return 1;
+  if (c === daysScreen || c === windowsScreen || c === farChoice || c === holdAndForm) return 2;
+  if (c === formScreen) return 3;
+  return 0;
+}
+function drawSteps() {
+  var bar = document.getElementById('steps'), k = qs.cancel ? 0 : stepNow(); if (!bar) return;
+  if (!k) { bar.hidden = true; return; }
+  bar.hidden = false; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Step ' + k + ' of 3');
+  bar.innerHTML = ['Your visit', 'Pick a time', 'Your details'].map(function (t, i) { return '<span class="' + (i + 1 === k ? 'on' : i + 1 < k ? 'did' : '') + '"' + (i + 1 === k ? ' aria-current="step"' : '') + '>' + (i + 1) + '. ' + t + '</span>'; }).join('');
 }
 function loading(msg) { show('<div class="loading"><span class="spinner"></span>' + esc(msg) + '</div>'); }
 function fail(msg, retry) { show('<p class="err">' + esc(msg) + '</p><div class="row">' + (retry ? '<button class="btn ghost" id="retry">Try again</button>' : '') + '<a class="btn quiet" href="sms:14152612099">Text Carlo instead</a></div>'); if (retry) document.getElementById('retry').addEventListener('click', retry); }
@@ -258,7 +278,7 @@ function typeScreen() {
   releaseHold();
   S.type = null; S.intent = null; S.menu = null; S.day = null; S.win = null; S.choices = []; stack = []; S.current = typeScreen;
   receipt([]);
-  var html = '<h1>Schedule your time with Cutco Carlo</h1><p class="muted">Choose what you\'re here for, add your zip, pick a time. Three short steps.</p><div class="choices">' + INTENTS.map(function (i) {
+  var html = '<h1>What can I do for you?</h1><p class="muted">Pick one, add your zip, choose a time. It takes about two minutes.</p><div class="choices">' + INTENTS.map(function (i) {
     return '<button class="choice" data-intent="' + i.id + '"><div class="t">' + esc(i.t) + '</div><div class="d">' + esc(i.d) + '</div></button>';
   }).join('') + '</div>';
   show(html, { noBack: true });
@@ -274,7 +294,7 @@ function zipScreen() {
   releaseHold();
   S.current = zipScreen;
   receipt(intentReceipt());
-  var why = S.intent.id === 'gifts' ? 'Let\'s start with where you\'re located, and then I\'ll show you which days I\'m near your office.' : S.intent.id === 'shop' ? 'Let\'s start with where you\'re located, and then I\'ll show you which days I\'m in your area.' : 'Let\'s start with where you\'re located, and then I\'ll show you which days I\'m in your area and the event closest to you.';
+  var why = S.intent.id === 'gifts' ? 'Your zip tells me where you are, so I can show you which days I\'m near your office.' : S.intent.id === 'shop' ? 'Your zip tells me where you are, so I can show you which days I\'m in your area.' : 'Your zip tells me where you are, so I can show you which days I\'m in your area and the event closest to you.';
   show('<h1>Where are you?</h1><p class="muted">' + why + '</p><label for="zip">Zip code</label><input id="zip" inputmode="numeric" pattern="[0-9]*" maxlength="5" autocomplete="postal-code" value="' + esc(S.zip) + '"><div class="row"><button class="btn" id="go">See my options</button></div><p class="err" id="zipErr" hidden>Five digits, please.</p>');
   var zipEl = document.getElementById('zip'); zipEl.focus();
   function submitZip() { var z = zipEl.value.trim(); if (!/^\d{5}$/.test(z)) { document.getElementById('zipErr').hidden = false; return; } S.zip = z; go(loadMenu); }
@@ -310,7 +330,7 @@ function menuScreen(showFallback) {
   if (S.menu.noVisit && !showFallback) { h = 'Here\'s how we can connect'; sub = 'I don\'t make home or office visits out your way, so here is what I can offer you.'; }
   show('<h1>' + esc(h) + '</h1>' + (sub ? '<p class="muted">' + esc(sub) + '</p>' : '') + '<div class="choices">' + items.map(function (m) {
     var t = typeById(m.type); if (!t) return '';
-    var hint = m.info ? '' : m.far && t.mode === 'home' ? 'You\'re a drive for me; pick a few windows and I\'ll confirm within ' + (m.confirmWithinDays || 3) + ' days' : '';
+    var hint = m.info ? '' : m.far && t.mode === 'home' ? 'I plan my visits by area. Pick a few times and I\'ll confirm within ' + (m.confirmWithinDays || 3) + ' days' : '';
     return '<button class="choice" data-m="' + esc(m.type) + '"><div class="t">' + esc(t.name) + '</div>' + (t.blurb ? '<div class="d">' + esc(t.blurb) + '</div>' : '') + (hint ? '<div class="hint">' + esc(hint) + '</div>' : '') + '</button>';
   }).join('') + '</div>');
   Array.prototype.forEach.call(document.querySelectorAll('[data-m]'), function (b) { b.addEventListener('click', function () {
@@ -341,8 +361,8 @@ function prepScreen() {
   if (t.askGuests) html += '<label for="guests">Will friends or neighbours bring their Cutco too?</label><select id="guests"><option value="0">Just us</option><option value="2">One or two</option><option value="4">Three to five</option><option value="6">Six or more</option></select><p class="muted small" style="margin-top:6px">No drop-offs, please. Each owner needs to be there while I sharpen their knives.</p>';
   /* who should be home, said before a time is picked */
   var sharp = qs2.some(function (q) { return q.id === 'knives'; });
-  html += '<div class="note"><strong>Pick a time when your main cook is home.</strong> ' + (sharp ? 'I\'ll go over what each piece is for and how to keep it sharp longer, so it helps to have the person who uses them most.' : 'They\'re the one who should feel the pieces in their own hands.') + '</div>';
-  show('<h1>' + (qs2.length > 1 ? 'Two quick questions' : 'One quick question') + '</h1><p class="muted">Your answers tell me how much time to set aside for you. Tick anything you\'re curious about. There\'s no obligation.</p>' + html +
+  html += '<div class="note"><strong>Share the kitchen with someone? Pick a time you\'re both home.</strong> ' + (sharp ? 'You each have your favorite pieces, and I\'ll show you both how to keep them sharp longer. It\'s also easier to see what\'s new together than to describe it later.' : 'It\'s much easier to feel the difference together than to describe it later.') + '</div>';
+  show('<h1>' + (qs2.length > 1 ? 'Two quick questions' : 'One quick question') + '</h1><p class="muted">This helps me set aside the right amount of time for you and bring what you\'d like to see. Tick anything you\'re curious about. There\'s no obligation.</p>' + html +
     '<div class="row"><button class="btn" id="next">Show me days</button></div><p class="err" id="preErr" hidden></p>');
   if (t.askGuests) document.getElementById('guests').value = String(S.guests || 0);
   document.getElementById('next').addEventListener('click', function () {
@@ -431,7 +451,7 @@ function daysScreen() {
   var page = S.days.slice(S.dayPage * per, S.dayPage * per + per);
   if (!page.length) return noneScreen(true);
   var gone = S.evGone && S.type.mode === 'venue' ? '<div class="note">That event is full or already over. Here are my other event dates.</div>' : '';
-  var intro = gone + (!S.far ? '' : '<div class="note">You are a bit of a drive for me, so I group visits by area. Pick up to three windows that work for you and I will confirm the best one within ' + S.confirmWithinDays + ' days.</div>');
+  var intro = gone + (!S.far ? '' : '<div class="note">I plan my visits by area, so every home gets my full attention. Pick up to three times that work for you, and I\'ll confirm the best one within ' + S.confirmWithinDays + ' days.</div>');
   var h = S.type.mode === 'venue' ? 'Which day suits you?' : S.dayPage === 0 ? (per > 2 ? 'Which day works best for you?' : 'Which day works better for you?') : 'How about one of these?';
   show('<h1>' + esc(h) + '</h1>' + intro + '<div class="choices">' + page.map(function (d, i) {
     return '<button class="choice" data-i="' + i + '"><div class="t">' + esc(d.label) + '</div>' + (d.mode === 'event' ? '<div class="d">' + esc(d.city || d.venue || '') + (d.miles == null ? '' : d.miles < 2 ? ', right near you' : ', about ' + d.miles + ' miles from you') + '</div>' : '') + (d.hint && d.mode !== 'event' ? '<div class="hint">' + esc(d.hint) + '</div>' : '') + '</button>';
@@ -461,7 +481,7 @@ function windowsScreen() {
   var isEvent = S.type.mode === 'venue';
   var page = isEvent ? all : all.slice(S.winPage * per, S.winPage * per + per).sort(function (a, b) { return a.s - b.s; });
   if (!page.length) { S.winPage = 0; return daysScreen(); }
-  var h = isEvent ? 'Pick a slot' : S.winPage === 0 ? (per > 2 ? 'Which time works best?' : 'Which time?') : 'Or one of these?';
+  var h = isEvent ? 'Pick a slot' : S.winPage === 0 ? (per > 2 ? 'Which time works best for you?' : 'Which time suits you?') : 'Or one of these?';
   var sub = S.type.mode === 'home' ? '<p class="muted small">I usually arrive within 20 minutes either side of the time, so the window is the promise and the time is the plan.</p>' : S.type.mode === 'venue' ? '<p class="muted small">' + esc(S.day.address || '') + (S.day.venue ? ', hosted at ' + esc(S.day.venue) : '') + (S.day.findMe ? '. ' + esc(S.day.findMe) : '') + '</p>' : '<p class="muted small">Times are Pacific time.</p>';
   if (S.wentNote) { sub = '<div class="note">' + esc(S.wentNote) + '</div>' + sub; S.wentNote = ''; }
   show('<h1>' + esc(h) + '</h1>' + sub + '<div class="' + (isEvent ? 'slots' : 'choices') + '">' + page.map(function (w, i) {
@@ -525,7 +545,7 @@ function formScreen() {
     presence + '<label for="name">Your name</label><input id="name" autocomplete="name">' +
     '<label for="phoneIn">Mobile number</label><input id="phoneIn" type="tel" inputmode="tel" autocomplete="tel">' +
     '<label for="email">Email, for the confirmation</label><input id="email" type="email" inputmode="email" autocomplete="email">' + addr + qsHtml +
-    '<div class="row"><button class="btn" id="book">' + (S.far ? 'Send my options' : 'Book it') + '</button></div><p class="err" id="formErr" hidden></p>');
+    '<div class="row"><button class="btn" id="book">' + (S.far ? 'Send my options' : 'Book it') + '</button></div><p class="err" id="formErr" hidden></p><p class="muted small" style="margin-top:10px">If plans change, just text me. No hassle.</p>');
   fillForm();
   if (!document.getElementById('name').value) document.getElementById('name').focus();
   $screen.addEventListener('input', keepForm); $screen.addEventListener('change', keepForm);
@@ -568,7 +588,7 @@ function doneScreen(res, name) {
   receipt([]); stack = []; S.current = null;
   if (res.requested) { show('<h1>Got it, ' + esc(name.split(' ')[0]) + '</h1><p>I will confirm one of your options within ' + res.confirmWithinDays + ' days' + (S.gaveEmail ? ', by email' : ', by text') + '. If another day would suit you better in the meantime, just text me.</p><div class="row"><a class="btn" href="sms:1' + digits(S.cfg.phone) + '">Text Carlo</a><button class="btn quiet" id="again">Book another time</button></div>', { noBack: true }); return wireAgain(); }
   var ics = makeIcs(res);
-  show('<h1>You\'re on my calendar</h1><p class="ok">' + esc(res.when) + '</p><p>' + esc(res.where || '') + (res.findMe ? '<br>' + esc(res.findMe) : '') + '</p>' +
+  show('<h1>You\'re on my calendar, ' + esc(String(name || '').split(' ')[0]) + '</h1><p class="ok">' + esc(res.when) + '</p><p>' + esc(res.where || '') + (res.findMe ? '<br>' + esc(res.findMe) : '') + '</p>' +
     (S.type.confirm ? '<div class="note">' + esc(S.type.confirm) + '</div>' : '') + expectHtml() +
     (res.loom ? '<p><a href="' + esc(res.loom) + '" target="_blank" rel="noopener">Two minutes on what to expect</a></p>' : '') +
     '<p class="muted small">' + (S.gaveEmail ? 'A confirmation is on its way to your email, with a calendar file attached. ' : 'You did not leave an email, so save this screen or add it to your calendar below. ') + 'If something changes, text me and we\'ll sort it.</p>' +
@@ -593,7 +613,7 @@ function makeIcs(res) {
 }
 function noneScreen(exhausted) {
   S.current = noneScreen; receipt(S.type ? baseReceipt() : intentReceipt().concat([{ k: 'Zip', v: S.zip, back: zipScreen }]));
-  show('<h1>' + (exhausted === 'callme' ? 'Let me find you a time' : exhausted ? 'Those days are spoken for' : S.evGone ? 'That event is full or already over' : 'Nothing open near you yet') + '</h1><p>' + (exhausted === 'callme' ? 'Leave me your number and the days that usually work, and I\'ll call you to set it up, usually the same day.' : 'Leave me your number and the days that usually work, and I\'ll find you a time myself, usually the same day.') + '</p>' +
+  show('<h1>' + (exhausted === 'callme' ? 'Let me find you a time' : exhausted ? 'Let me find you a time' : S.evGone ? 'That event is full or already over' : 'Let me find you a time') + '</h1><p>' + (exhausted === 'callme' ? 'Leave me your number and the days that usually work, and I\'ll call you to set it up, usually the same day.' : 'Leave me your number and the days that usually work, and I\'ll find you a time myself, usually the same day.') + '</p>' +
     '<label for="rname">Your name</label><input id="rname" autocomplete="name"><label for="rphone">Mobile number</label><input id="rphone" type="tel" inputmode="tel" autocomplete="tel"><label for="remail">Email (optional)</label><input id="remail" type="email" inputmode="email"><label for="rwhen">What days or times usually work?</label><input id="rwhen" placeholder="Weekday mornings, any Saturday">' +
     '<div class="row"><button class="btn" id="send">Ask Carlo for a time</button><button class="btn quiet" id="back">See the other options</button></div><p class="err" id="rErr" hidden></p>');
   /* v2.1: this button did nothing when the visitor arrived on a link and no menu had been loaded yet */
