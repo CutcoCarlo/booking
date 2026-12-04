@@ -365,6 +365,16 @@ function rulesScreen(saved) {
         '<label for="rfo">First visit of a far trip: start times, in the order to offer them</label><input id="rfo" value="' + esc(r.farOpenOrder) + '">' +
         '<p class="muted small">' + esc(r.levels[0]) + ' never starts a far trip of its own. ' + esc(r.levels[1]) + ' and ' + esc(r.levels[2]) + ' need a day that is open to their area. ' + esc(r.levels[3]) + ' can take any open day. Anyone close to home can take any open day, and gets the late times on a day that belongs to a far trip. Day hours in the planner are when you leave home and when you are home again.</p>' +
         '<div class="note" id="rEx2"></div>' : '') +
+      (r.commutePM ? h2('Bridges, direction and traffic') + '<p class="muted">How a day may move around the bay, and how traffic is counted.</p>' +
+        '<label class="check"><input type="checkbox" id="rDir"' + (r.smartDirection ? ' checked' : '') + '> Follow my bridge and direction rules</label>' +
+        '<p class="muted small">Bridges only in the free direction: east across the bay, north over the Golden Gate, never back the same day. No eastbound bridge and no East Bay into Tri-Valley during the afternoon commute. No Tri-Valley down to the East Bay during the morning commute. No doubling back once the day has turned for home. Visits you place yourself are never refused.</p>' +
+        '<label for="rcp">Afternoon commute hours</label><input id="rcp" value="' + esc(r.commutePM) + '">' +
+        '<label for="rca">Morning commute hours</label><input id="rca" value="' + esc(r.commuteAM) + '">' +
+        '<div class="two">' + num('rbt', 'Doubling back allowed, minutes', r.backtrackMin) + '<div></div></div>' +
+        '<label class="check"><input type="checkbox" id="rTraf"' + (r.smartTraffic ? ' checked' : '') + '> Use drive times by hour and route</label>' +
+        '<p class="muted small">' + (r.trafficRoutes ? 'Using Google\'s typical times for ' + r.trafficRoutes + ' routes at seven hours of the day' + (r.trafficWhen ? ', measured ' + esc(r.trafficWhen) : '') + '.' : 'No measured table yet, so a built-in pattern is used.') + ' Unticked, the older flat figure is used: 30 percent slower from 3:30 to 6:30 PM.</p>' +
+        '<div class="two">' + num('rsl', 'A far visit on its own: slowest drive home allowed, % over midday', r.soloFarSlowPct) + '<div></div></div>' +
+        '<p class="muted small">This stops one far visit late in the day from sending you home in heavy traffic. 0 switches it off. ' + esc(r.levels[3]) + ' customers are exempt.</p>' : '') +
       '<div class="row"><button class="btn" id="rSave">Save the rules</button><button class="btn quiet" id="toMenuX" type="button">Back to menu</button></div><p class="err" id="rErr" hidden></p>');
     wireBack();
     var val = function (id) { var e2 = document.getElementById(id); return e2 ? e2.value.trim() : ''; }, n0 = function (id, d) { var x = parseInt(val(id), 10); return isNaN(x) ? d : x; };
@@ -376,6 +386,7 @@ function rulesScreen(saved) {
       if (!document.getElementById('rRoute')) return g;
       g.smartRoute = document.getElementById('rRoute').checked; g.closeHomeMin = val('rch'); g.allowFloorMin = val('raf'); g.allowSharePct = [val('ras_0'), val('ras_1'), val('ras_2'), val('ras_3')];
       g.singleOfferMin = val('rso'); g.newTripDaysOut = val('rnd'); g.farOpenOrder = val('rfo');
+      if (document.getElementById('rDir')) { g.smartDirection = document.getElementById('rDir').checked; g.smartTraffic = document.getElementById('rTraf').checked; g.commutePM = val('rcp'); g.commuteAM = val('rca'); g.backtrackMin = val('rbt'); g.soloFarSlowPct = val('rsl'); }
       return g;
     }
     /* a worked example that follows the numbers as they are typed */
@@ -393,7 +404,7 @@ function rulesScreen(saved) {
     }
     $screen.addEventListener('input', example); example();
     document.getElementById('rSave').addEventListener('click', function () {
-      var errEl = document.getElementById('rErr'), btn = document.getElementById('rSave'); errEl.hidden = true;
+      var errEl = document.getElementById('rErr'), btn = document.getElementById('rSave'); errEl.hidden = true; var okOld = $screen.querySelector('p.ok'); if (okOld) okOld.hidden = true;
       var g = gatherRoute(gather()), ls = g.levelStarts.map(function (x) { return parseInt(x, 10); });
       if (g.allowSharePct && g.allowSharePct.some(function (x) { var v2 = parseFloat(x); return isNaN(v2) || v2 < 0; })) { errEl.textContent = 'Each driving allowance should be a percentage, for example 0, 33, 50 and 100.'; errEl.hidden = false; return; }
       if (ls.some(isNaN) || !(ls[0] >= 1 && ls[0] < ls[1] && ls[1] < ls[2])) { errEl.textContent = 'The three levels should start at rising point counts, for example 1, 3 and 6.'; errEl.hidden = false; return; }
