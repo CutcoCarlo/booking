@@ -412,8 +412,25 @@ function infoScreen(t) {
   show('<h1>' + esc(t.name) + '</h1><p>' + esc(t.blurb) + '</p>' +
     '<ol class="steps">' + steps.map(function (st) { return '<li><strong>' + esc(st.h) + '</strong> ' + st.html + '</li>'; }).join('') + '</ol>' +
     (t.link ? '<div class="row"><a class="btn" href="' + esc(t.link) + '" target="_blank" rel="noopener">' + esc(t.linkText || 'Start the service request') + '</a></div>' : '') +
+    '<div class="note" style="margin-top:18px"><strong>Want these steps in your inbox?</strong> I\'ll email them to you so they\'re handy when you pack the box.' +
+      '<label for="miName">First name</label><input id="miName" autocomplete="given-name"><label for="miEmail">Email</label><input id="miEmail" type="email" inputmode="email" autocomplete="email">' +
+      '<div class="row"><button class="btn ghost" id="miGo">Email me the steps</button></div><p class="err" id="miErr" hidden></p><p class="ok" id="miOk" hidden></p></div>' +
     '<p class="muted small" style="margin-top:14px">If you have any questions, call or text me any time.</p>' +
     '<div class="row"><a class="btn quiet" href="sms:1' + digits(S.cfg.phone) + '">Text Carlo</a></div>');
+  var miGo = document.getElementById('miGo');
+  if (miGo) miGo.addEventListener('click', function () {
+    if (miGo.disabled) return;
+    var em = document.getElementById('miEmail').value.trim(), nm = document.getElementById('miName').value.trim(), errEl = document.getElementById('miErr'), okEl = document.getElementById('miOk');
+    function bad(m) { errEl.textContent = m; errEl.hidden = false; miGo.disabled = false; miGo.textContent = 'Email me the steps'; }
+    errEl.hidden = true;
+    var sug = emailFix(em); if (sug && S.emailAsked !== em) { S.emailAsked = sug; document.getElementById('miEmail').value = sug; return bad('I changed your email to ' + sug + '. If that is right, tap the button again.'); }
+    if (!emailOk(em)) return bad('That email does not look right. Check it and try again.');
+    miGo.disabled = true; miGo.textContent = 'Sending';
+    post('mailin', { type: t.id, name: nm, email: em, zip: S.zip || '', campaign: campaign }).then(function (res) {
+      if (!res.ok) return bad(res.error || 'Could not send that. Try once more, or text me.');
+      miGo.textContent = 'Sent'; okEl.textContent = 'Sent to ' + em + '. It should arrive within a minute. Check your spam folder if you do not see it.'; okEl.hidden = false;
+    }).catch(function () { bad('I could not reach the server just now. Try once more, or text me.'); });
+  });
 }
 /* Cutco's own mail-in steps (cutco.com/customer/return-repair and cutco.com/sharpening, read Nov 2026).
    Sharpening is free; the return shipping fee is by count. Editable here or per type on the Types tab. */
