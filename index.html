@@ -347,6 +347,7 @@ function pickType(t) {
 }
 /* v2.3: for a home visit, how many knives and what they would like to see are asked BEFORE any time is
    shown, because the answers set how long the visit runs. One short screen; the form does not ask again. */
+function qText(q) { return String(q.q || '').replace(/^While I am there/, 'While I\'m there').replace(/^While you are here/, 'While you\'re here'); }
 function preAsk(t) { return !!(t && S.cfg && S.cfg.preAsk && S.cfg.preAsk.indexOf(t.id) >= 0 && preQs(t).length); }
 function preQs(t) { return (t.questions || []).filter(function (q) { return q.id === 'knives' || q.id === 'interests'; }); }
 function loadPre() { if (S.pre) return S.pre; try { S.pre = JSON.parse(sessionStorage.getItem('bk_pre') || 'null'); } catch (e) { S.pre = null; } return S.pre; }
@@ -356,7 +357,7 @@ function prepScreen() {
   var t = S.type, qs2 = preQs(t), had = loadPre() || { knives: '', interests: [] }, html = '';
   qs2.forEach(function (q) {
     if (q.id === 'knives') html += '<label for="pk">How many Cutco knives will I be sharpening?</label><select id="pk"><option value="">Choose</option>' + q.opts.map(function (o) { return '<option' + (had.knives === o ? ' selected' : '') + '>' + esc(o) + '</option>'; }).join('') + (shopType() ? '<option value="__none">I don\'t own any Cutco yet</option>' : '') + '</select><p class="muted small" style="margin-top:6px">I sharpen Cutco only.</p>';
-    else html += '<label>' + esc(q.q) + '</label><div class="checks" id="pi">' + q.opts.map(function (o, i) { return '<label for="pi_' + i + '"><input type="checkbox" id="pi_' + i + '" value="' + esc(o) + '"' + ((had.interests || []).indexOf(o) >= 0 ? ' checked' : '') + '><span>' + esc(o) + '</span></label>'; }).join('') + '</div>';
+    else html += '<label>' + esc(qText(q)) + '</label><div class="checks" id="pi">' + q.opts.map(function (o, i) { return '<label for="pi_' + i + '"><input type="checkbox" id="pi_' + i + '" value="' + esc(o) + '"' + ((had.interests || []).indexOf(o) >= 0 ? ' checked' : '') + '><span>' + esc(o) + '</span></label>'; }).join('') + '</div>';
   });
   if (t.askGuests) html += '<label for="guests">Will friends or neighbours bring their Cutco too?</label><select id="guests"><option value="0">Just us</option><option value="2">One or two</option><option value="4">Three to five</option><option value="6">Six or more</option></select><p class="muted small" style="margin-top:6px">No drop-offs, please. Each owner needs to be there while I sharpen their knives.</p>';
   /* who should be home, said before a time is picked */
@@ -551,7 +552,7 @@ function formScreen() {
   (t.questions || []).forEach(function (q) {
     var id = 'q_' + q.id;
     if (asked && (q.id === 'knives' || q.id === 'interests')) return;
-    if (q.type === 'multi') qsHtml += '<label>' + esc(q.q) + '</label><div class="checks" data-multi="' + esc(q.id) + '">' + q.opts.map(function (o, i) { return '<label for="' + id + '_' + i + '"><input type="checkbox" id="' + id + '_' + i + '" value="' + esc(o) + '"><span>' + esc(o) + '</span></label>'; }).join('') + '</div>';
+    if (q.type === 'multi') qsHtml += '<label>' + esc(qText(q)) + '</label><div class="checks" data-multi="' + esc(q.id) + '">' + q.opts.map(function (o, i) { return '<label for="' + id + '_' + i + '"><input type="checkbox" id="' + id + '_' + i + '" value="' + esc(o) + '"><span>' + esc(o) + '</span></label>'; }).join('') + '</div>';
     else if (q.opts) qsHtml += '<label for="' + id + '">' + esc(q.q) + '</label><select id="' + id + '" data-q="' + esc(q.id) + '"><option value="">Choose</option>' + q.opts.map(function (o) { return '<option>' + esc(o) + '</option>'; }).join('') + '</select>';
     else qsHtml += '<label for="' + id + '">' + esc(q.q) + (q.optional ? ' <span class="small">(optional)</span>' : '') + '</label><input id="' + id + '" data-q="' + esc(q.id) + '">';
   });
@@ -606,19 +607,12 @@ function doneScreen(res, name) {
   if (res.requested) { show('<h1>Got it, ' + esc(name.split(' ')[0]) + '</h1><p>I will confirm one of your options within ' + res.confirmWithinDays + ' days' + (S.gaveEmail ? ', by email' : ', by text') + '. If another day would suit you better in the meantime, just text me.</p><div class="row"><a class="btn" href="sms:1' + digits(S.cfg.phone) + '">Text Carlo</a><button class="btn quiet" id="again">Book another time</button></div>', { noBack: true }); return wireAgain(); }
   var ics = makeIcs(res);
   show('<h1>You\'re on my calendar, ' + esc(String(name || '').split(' ')[0]) + '</h1><p class="ok">' + esc(res.when) + '</p><p>' + esc(res.where || '') + (res.findMe ? '<br>' + esc(res.findMe) : '') + '</p>' +
-    (S.type.confirm ? '<div class="note">' + esc(S.type.confirm) + '</div>' : '') + expectHtml() +
+    (S.type.confirm ? '<div class="note" style="white-space:pre-line">' + esc(S.type.confirm) + '</div>' : '') +
     (res.loom ? '<p><a href="' + esc(res.loom) + '" target="_blank" rel="noopener">Two minutes on what to expect</a></p>' : '') +
     '<p class="muted small">' + (S.gaveEmail ? 'A confirmation is on its way to your email, with a calendar file attached. ' : 'You did not leave an email, so save this screen or add it to your calendar below. ') + 'If something changes, text me and we\'ll sort it.</p>' +
     '<div class="row">' + (res.directions ? '<a class="btn" href="' + esc(res.directions) + '" target="_blank" rel="noopener">Get directions</a>' : '') + (res.zoom ? '<a class="btn" href="' + esc(res.zoom) + '" target="_blank" rel="noopener">Join the Zoom</a>' : '') + '<a class="btn ghost" download="carlo.ics" href="' + ics + '">Add to my calendar</a><a class="btn quiet" href="sms:1' + digits(S.cfg.phone) + '">Text Carlo</a></div>' +
     '<div class="row" style="margin-top:22px"><button class="btn quiet" id="again">Book another time</button></div>', { noBack: true });
   wireAgain();
-}
-/* v2.3: how the visit will go, said once the time is theirs */
-function expectHtml() {
-  var t = S.type; if (!t || t.mode !== 'home' || !preAsk(t) || !(t.questions || []).some(function (q) { return q.id === 'knives'; })) return '';
-  return '<h2 style="font-size:19px;margin:20px 0 6px">What to expect</h2>' +
-    '<p>We\'ll start in your kitchen. I\'ll inspect and sharpen your Cutco right there on the counter, and show you what each piece does best. If I see something that would round out your set, I\'ll suggest it.</p>' +
-    '<p>I\'m not paid for the sharpening. All I ask is that you look through the catalog while I work and see what\'s new. There\'s no obligation and no expectation either way. If something catches your eye, I\'ll show you how to get the best price while I\'m there.</p>';
 }
 function wireAgain() { var a = document.getElementById('again'); if (a) a.addEventListener('click', function () { S.zip = ''; typeScreen(); }); }
 function makeIcs(res) {
